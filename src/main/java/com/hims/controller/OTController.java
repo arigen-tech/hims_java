@@ -12,6 +12,7 @@ import com.hims.request.OtSurgeryAnaesthesiaRequest;
 import com.hims.request.OtSurgeryExecutionRequest;
 import com.hims.request.OtSurgeryDrugRequest;
 import com.hims.request.OtSurgeryConsumableRequest;
+import com.hims.request.OtSurgeryDetailRequest;
 import com.hims.request.SurgeryDrugConsumableTemplateRequest;
 import com.hims.response.ActiveAdmissionOtResponse;
 import com.hims.response.ActiveAdmissionResponse;
@@ -30,6 +31,7 @@ import com.hims.response.OtSurgeryAnaesthesiaResponse;
 import com.hims.response.OtSurgeryExecutionResponse;
 import com.hims.response.OtSurgeryDrugResponse;
 import com.hims.response.OtSurgeryConsumableResponse;
+import com.hims.response.OtSurgeryDetailResponse;
 import com.hims.response.SurgeryDrugConsumableTemplateResponse;
 import com.hims.service.OtService;
 import com.hims.service.OtPacAssessmentService;
@@ -297,6 +299,20 @@ public class OTController {
     public ResponseEntity<ApiResponse<OtSurgeryExecutionResponse>> saveSurgeryExecution(
             @Valid @RequestBody OtSurgeryExecutionRequest request) {
         return ResponseEntity.ok(otSurgeryExecutionService.saveExecution(request));
+    }
+
+    @PostMapping("/surgeryDetail")
+    @Operation(summary = "Submit operative surgery details once for an OT booking")
+    public ResponseEntity<ApiResponse<OtSurgeryDetailResponse>> saveSurgeryDetail(
+            @Valid @RequestBody OtSurgeryDetailRequest request) {
+        return ResponseEntity.ok(otSurgeryExecutionService.saveSurgeryDetail(request));
+    }
+
+    @GetMapping("/surgeryDetail/{otBookingId}")
+    @Operation(summary = "Get operative surgery details by OT booking ID")
+    public ResponseEntity<ApiResponse<OtSurgeryDetailResponse>> getSurgeryDetail(
+            @PathVariable @Positive Long otBookingId) {
+        return ResponseEntity.ok(otSurgeryExecutionService.getSurgeryDetail(otBookingId));
     }
 
     @PostMapping("/surgeryDrug")

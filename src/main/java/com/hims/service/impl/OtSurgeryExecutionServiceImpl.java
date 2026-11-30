@@ -5,16 +5,19 @@ import com.hims.entity.*;
 import com.hims.entity.repository.*;
 import com.hims.exception.SDDException;
 import com.hims.mapper.OtSurgeryDrugMapper;
+import com.hims.mapper.OtSurgeryDetailMapper;
 import com.hims.request.OtSurgeryAnaesthesiaRequest;
 import com.hims.request.OtSurgeryExecutionRequest;
 import com.hims.request.OtSurgeryDrugRequest;
 import com.hims.request.OtSurgeryConsumableRequest;
+import com.hims.request.OtSurgeryDetailRequest;
 import com.hims.request.SurgeryDrugConsumableTemplateRequest;
 import com.hims.response.ApiResponse;
 import com.hims.response.OtSurgeryAnaesthesiaResponse;
 import com.hims.response.OtSurgeryExecutionResponse;
 import com.hims.response.OtSurgeryDrugResponse;
 import com.hims.response.OtSurgeryConsumableResponse;
+import com.hims.response.OtSurgeryDetailResponse;
 import com.hims.response.UserContext;
 import com.hims.response.SurgeryDrugConsumableTemplateResponse;
 import com.hims.service.OtSurgeryExecutionService;
@@ -26,6 +29,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,9 +68,11 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     private final OtBookingRepository bookingRepository;
     private final OtBookingRequestDtRepository bookingRequestDtRepository;
     private final OtSurgeryExecutionRepository executionRepository;
+    private final OtSurgeryDetailRepository surgeryDetailRepository;
     private final OtSurgeryDrugRepository surgeryDrugRepository;
     private final OtSurgeryConsumableRepository surgeryConsumableRepository;
     private final OtSurgeryDrugMapper surgeryDrugMapper;
+    private final OtSurgeryDetailMapper surgeryDetailMapper;
     private final StoreItemBatchStockRepository batchStockRepository;
     private final OtSurgeryAnaesthesiaRepository anaesthesiaRepository;
     private final MasAnaesthesiaTypeRepository anaesthesiaTypeRepository;
@@ -85,6 +91,55 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
         OtSurgeryExecution execution = persistExecution(request,
                 userContextService.getCurrentUserFullNameFromToken()).execution();
         return success(toExecutionResponse(request.getOtBookingId(), execution));
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse<OtSurgeryDetailResponse> saveSurgeryDetail(OtSurgeryDetailRequest request) {
+        Long bookingId = request.getOtBookingId();
+        OtSurgeryExecution execution = executionRepository.findByOtBooking_OtBookingId(bookingId)
+                .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
+                        "Surgery execution not found for OT booking: " + bookingId));
+        String actor = userContextService.getCurrentUserFullNameFromToken();
+        OtSurgeryDetail detail = surgeryDetailRepository
+                .findByOtSurgeryExecution_OtBooking_OtBookingId(bookingId)
+                .orElse(null);
+        if (detail == null) {
+            detail = surgeryDetailMapper.toEntity(request);
+            detail.setOtSurgeryExecution(execution);
+            detail.setStatus(activeStatus);
+        } else {
+            surgeryDetailMapper.updateEntity(request, detail);
+            detail.setStatus(activeStatus);
+        }
+        detail.setLastChgBy(actor);
+        try {
+            detail = surgeryDetailRepository.saveAndFlush(detail);
+        } catch (DataIntegrityViolationException exception) {
+            throw new SDDException(HttpStatus.CONFLICT.value(),
+                    "Unable to save surgery details for this OT booking");
+        }
+
+        if (request.getSurgeryStartDatetime() != null) {
+            execution.setSurgeryStartDatetime(request.getSurgeryStartDatetime());
+        }
+        if (request.getSurgeryEndDatetime() != null) {
+            execution.setSurgeryEndDatetime(request.getSurgeryEndDatetime());
+        }
+        execution.setExecutionStatus("COMPLETED");
+        execution.setLastChgBy(actor);
+        executionRepository.save(execution);
+        return success(surgeryDetailMapper.toResponse(detail));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<OtSurgeryDetailResponse> getSurgeryDetail(Long otBookingId) {
+        OtSurgeryDetail detail = surgeryDetailRepository
+                .findByOtSurgeryExecution_OtBooking_OtBookingIdAndStatus(otBookingId, activeStatus)
+                .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
+                        "Surgery details not found for OT booking: " + otBookingId));
+        return success(surgeryDetailMapper.toResponse(detail));
     }
 
     @Override
