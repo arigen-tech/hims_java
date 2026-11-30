@@ -61,7 +61,7 @@ public class MasDesignationServiceImpl  implements MasDesignationService {
     @Override
     public ApiResponse<List<MasDesignationResponse>> getById(Long id) {
         try {
-            List<MasDesignation> designations = designationRepo.findByUserTypeIdUserTypeIdAndStatus(id, "y");
+            List<MasDesignation> designations = designationRepo.findByUserTypeIdUserTypeIdAndStatusIgnoreCase(id, "y");
 
             if (designations.isEmpty())
                 return ResponseUtils.createNotFoundResponse(
