@@ -30,7 +30,7 @@ public class PacsViewerService {
 
         return WeasisLaunchResponse.builder()
                 .studyInstanceUid(study.getStudyInstanceUid())
-                .weasisUrl(generateWeasisUrl(study.getStudyInstanceUid()))
+                .weasisUrl(generateOhifUrl(study.getStudyInstanceUid()))
                 .build();
     }
 
@@ -39,5 +39,10 @@ public class PacsViewerService {
                 + "?studyUID="
                 + URLEncoder.encode(studyInstanceUid, StandardCharsets.UTF_8)
                 + "&cdb";
+    }
+    public String generateOhifUrl(String studyInstanceUid) {
+        return pacsProperties.getOhifConnectorUrl()
+                + "?StudyInstanceUIDs="
+                + URLEncoder.encode(studyInstanceUid, StandardCharsets.UTF_8);
     }
 }
