@@ -9,6 +9,7 @@ import com.hims.projection.RadiologyProjection;
 import io.netty.handler.codec.http2.Http2Connection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -19,8 +20,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import jakarta.persistence.LockModeType;
 
 public interface RadOrderDtRepository extends JpaRepository<RadOrderDt, Long> {
+    @EntityGraph(attributePaths = {
+            "radOrderhd.patient.patientGender", "radOrderhd.visit", "radOrderhd.inpatient",
+            "radOrderhd.department", "investigation", "subChargecode"
+    })
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    java.util.Optional<RadOrderDt> findWithPacsDataById(Long id);
+
     @Modifying
     @Transactional
     @Query("""

@@ -283,26 +283,29 @@ public class MasInvestigationPriceDetailsServiceImpl implements MasInvestigation
                 boolean sameFromDate =
                         request.getFromDt().isEqual(currentRecord.getFromDate());
 
+                boolean sameToDate =
+                        request.getToDt().isEqual(currentRecord.getToDate());
+
                 boolean samePrice =
                         isSameAmount(request.getPrice(), currentRecord.getPrice());
 
                 boolean sameIpdPrice =
                         isSameAmount(request.getIpdPrice(), currentRecord.getIpdPrice());
 
-                boolean reducingToDate =
-                        request.getToDt().isBefore(currentRecord.getToDate());
+                // ALLOW: Change To Date (extend or reduce)
+                // Only when From Date and both prices remain unchanged
+                boolean datePeriodModification =
+                        sameFromDate && samePrice && sameIpdPrice;
 
-                // ALLOW: closing the price period (no price change of any kind)
-                if (sameFromDate && samePrice && sameIpdPrice && reducingToDate) {
-                    // allowed – do nothing here
-                }
-                // ALLOW: exact same date range (price / IPD price correction)
-                else if (request.getFromDt().isEqual(currentRecord.getFromDate())
-                        && request.getToDt().isEqual(currentRecord.getToDate())) {
-                    // allowed
-                }
-                // BLOCK everything else
-                else if (!request.getFromDt().isAfter(currentRecord.getToDate())) {
+                // ALLOW: Price correction within the exact same date range
+                boolean priceCorrection =
+                        sameFromDate && sameToDate;
+
+                // BLOCK invalid date modifications
+                if (!datePeriodModification
+                        && !priceCorrection
+                        && !request.getFromDt().isAfter(currentRecord.getToDate())) {
+
                     return ResponseUtils.createFailureResponse(
                             null,
                             new TypeReference<>() {},
