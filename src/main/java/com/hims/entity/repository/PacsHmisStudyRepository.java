@@ -10,4 +10,8 @@ public interface PacsHmisStudyRepository extends JpaRepository<PacsHmisStudy, Lo
 
     Optional<PacsHmisStudy> findFirstByUhidAndOrderNo(String uhid, String orderNo);
 
+    Optional<PacsHmisStudy> findFirstByOrderNo(String orderNo);
+
+    boolean existsByUhidAndOrderNo(String uhid, String orderNo);
+
 }

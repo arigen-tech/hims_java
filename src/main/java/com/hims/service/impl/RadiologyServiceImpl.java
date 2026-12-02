@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.hims.constants.AppConstants;
 import com.hims.constants.NotificationType;
 import com.hims.constants.SMSTemplate;
+import com.hims.dto.Hl7OrderRequest;
 import com.hims.entity.*;
 import com.hims.entity.repository.*;
 import com.hims.exception.SDDException;
@@ -12,6 +13,7 @@ import com.hims.projection.RadiologyProjection;
 import com.hims.request.*;
 import com.hims.response.*;
 import com.hims.service.BillingService;
+import com.hims.service.Dcm4cheeHl7Service;
 import com.hims.service.RadiologyService;
 import com.hims.service.TransactionSequenceService;
 import com.hims.service.UserContextService;
@@ -27,6 +29,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.math.BigDecimal;
 import java.time.*;
@@ -93,6 +96,10 @@ public class RadiologyServiceImpl implements RadiologyService {
     PaymentDetailRepository paymentDetailRepository;
     @Autowired
     private RadStudyReportRepository radStudyReportRepository;
+    @Autowired
+    private PacsHmisStudyRepository pacsHmisStudyRepository;
+    @Autowired
+    private Dcm4cheeHl7Service dcm4cheeHl7Service;
     @Autowired
     private TransactionSequenceService transactionSequenceService;
 
@@ -1115,10 +1122,11 @@ public class RadiologyServiceImpl implements RadiologyService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public ApiResponse<String> cancelOrCompleteInvestigationRadiology(Long id, String status) {
         try{
             log.info("pendingInvestigationRadiology called with id={}, status={}", id, status);
-            Optional<RadOrderDt> radOrderDt = radOrderDtRepository.findById(id);
+            Optional<RadOrderDt> radOrderDt = radOrderDtRepository.findWithPacsDataById(id);
             if (radOrderDt.isEmpty()) {
                 log.warn("Radiology order detail not found for id={}", id);
                 return ResponseUtils.createFailureResponse(
@@ -1129,6 +1137,13 @@ public class RadiologyServiceImpl implements RadiologyService {
             RadOrderDt radDt = radOrderDt.get();
             radDt.setStudyStatus(status);
             radOrderDtRepository.save(radDt);
+            String hl7Failure = null;
+
+            // Only completed radiology details are sent. Accession is unique per ordered study,
+            // so repeat status updates do not create duplicate PACS rows or resend the order.
+            if (AppConstants.STATUS_Y.equalsIgnoreCase(status)) {
+                hl7Failure = sendRadiologyOrderToPacs(radDt);
+            }
 
             if (AppConstants.STATUS_Y.equalsIgnoreCase(status)
                     || AppConstants.VISIT_STATUS_CANCELLED.equalsIgnoreCase(status)) {
@@ -1152,13 +1167,116 @@ public class RadiologyServiceImpl implements RadiologyService {
 
             log.info("Study status updated successfully for id={} newStatus={}",
                     id, radDt.getStudyStatus());
+            if (hl7Failure != null) {
+                return ResponseUtils.createFailureResponse(
+                        null, new TypeReference<>() {}, "Radiology status updated, but HL7 send failed: " + hl7Failure, 502
+                );
+            }
             return ResponseUtils.createSuccessResponse("status change successfully", new TypeReference<>() {});
         } catch (Exception e) {
+            // The method returns an ApiResponse instead of rethrowing; explicitly prevent
+            // Spring from committing the status/study changes made before the failure.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             log.error("Error while updating study status for id={}, status={}", id, status, e);
             return ResponseUtils.createFailureResponse(
                     null, new TypeReference<>() {}, "Internal Server Error", 500
             );
         }
+    }
+
+    private String sendRadiologyOrderToPacs(RadOrderDt radDt) {
+        RadOrderHd header = radDt.getRadOrderhd();
+        Patient patient = header.getPatient();
+        String uhid = patient.getUhidNo();
+        String accession = radDt.getOrderAccessionNo();
+        if ("Y".equalsIgnoreCase(radDt.getHl7MwlStatus())) {
+            log.info("HL7 already marked sent for radiology detail id={} accession={}", radDt.getId(), accession);
+            return null;
+        }
+        Optional<PacsHmisStudy> existingStudy = pacsHmisStudyRepository.findFirstByOrderNo(accession);
+        if (existingStudy.isPresent()) {
+            if (!uhid.equals(existingStudy.get().getUhid())) {
+                String reason = "Accession is already associated with a different patient in pacs_hmis_study";
+                markHl7Failure(radDt, reason);
+                return reason;
+            }
+            log.info("PACS order already recorded for uhid={} accession={}", uhid, accession);
+            radDt.setHl7MwlStatus("Y");
+            radDt.setHl7FailureReason(null);
+            radOrderDtRepository.save(radDt);
+            return null;
+        }
+
+        Hl7OrderRequest request = new Hl7OrderRequest();
+        request.setPatientId(uhid);
+        request.setFirstName(patient.getPatientFn());
+        request.setLastName(patient.getPatientLn());
+        request.setDob(patient.getPatientDob() == null ? "" : patient.getPatientDob().format(DateTimeFormatter.BASIC_ISO_DATE));
+        request.setGender(patient.getPatientGender() == null ? "U" : patient.getPatientGender().getGenderCode());
+        request.setPhone(patient.getPatientMobileNumber());
+        request.setVisitId(header.getInpatient() != null && header.getInpatient().getInpatientId() != null
+                ? header.getInpatient().getInpatientId().toString()
+                : header.getVisit() == null ? "" : header.getVisit().getId().toString());
+        String doctorName = header.getVisit() != null && header.getVisit().getDoctorName() != null
+                ? header.getVisit().getDoctorName() : header.getPrescribedBy();
+        request.setDoctorName(doctorName);
+        request.setDepartment(header.getDepartment() == null ? "Radiology" : header.getDepartment().getDepartmentName());
+        request.setAccessionNumber(accession);
+        request.setProcedureCode(radDt.getInvestigation().getInvestigationId().toString());
+        request.setProcedureName(radDt.getInvestigation().getInvestigationName());
+        request.setModality(resolvePacsModality(
+                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubCode(),
+                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubName()));
+
+        Hl7OrderResponse sent;
+        try {
+            sent = dcm4cheeHl7Service.sendOrder(request);
+        } catch (Exception e) {
+            String reason = "HL7 transport/build error: " + e.getMessage();
+            markHl7Failure(radDt, reason);
+            log.error("HL7 order send failed for radiology detail id={} accession={}", radDt.getId(), accession, e);
+            return reason;
+        }
+        if (!"AA".equalsIgnoreCase(sent.getAcknowledgmentCode())) {
+            String reason = "PACS ACK code: " + sent.getAcknowledgmentCode();
+            markHl7Failure(radDt, reason);
+            return reason;
+        }
+
+        PacsHmisStudy study = new PacsHmisStudy();
+        study.setOrderNo(accession);
+        study.setUhid(uhid);
+        study.setStudyInstanceUid(sent.getStudyInstanceUid());
+        study.setModality(request.getModality());
+        study.setStudyDescription(request.getProcedureName());
+        study.setStudyDatetime(LocalDateTime.now());
+        study.setStudyStatus("Scheduled");
+        study.setPacsSource("DCM4CHEE");
+        pacsHmisStudyRepository.save(study);
+        radDt.setHl7MwlStatus("Y");
+        radDt.setHl7FailureReason(null);
+        radOrderDtRepository.save(radDt);
+        return null;
+    }
+
+    private void markHl7Failure(RadOrderDt radDt, String reason) {
+        radDt.setHl7MwlStatus("Failed");
+        radDt.setHl7FailureReason(reason.length() > 255 ? reason.substring(0, 255) : reason);
+        radOrderDtRepository.save(radDt);
+    }
+
+    private String resolvePacsModality(String code, String name) {
+        String value = (code == null ? "" : code).trim().toUpperCase(Locale.ROOT);
+        if (Set.of("CR", "CT", "MR", "US", "MG", "DX", "XA", "NM", "PT", "RF", "OT").contains(value)) {
+            return value;
+        }
+        String label = (name == null ? value : name).trim().toUpperCase(Locale.ROOT);
+        if (label.contains("MRI") || label.contains("MAGNETIC RESONANCE")) return "MR";
+        if (label.contains("CT") || label.contains("COMPUTED TOMOGRAPHY")) return "CT";
+        if (label.contains("ULTRASOUND") || label.equals("USG") || label.equals("US")) return "US";
+        if (label.contains("MAMMO")) return "MG";
+        if (label.contains("X-RAY") || label.contains("XRAY") || label.contains("RADIOGRAPH")) return "CR";
+        return value.isEmpty() ? "CR" : value;
     }
     @Override
     public ApiResponse<Page<RadiologyRequisitionResponse>> getPendingListForRadiologyReport(
