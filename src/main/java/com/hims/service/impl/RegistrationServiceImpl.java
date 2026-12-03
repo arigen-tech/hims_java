@@ -342,18 +342,29 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     @Override
     public ApiResponse<Page<PatientProjection>> searchPatient(PatientSearchReq req, Pageable pageable) {
+        try {
+            String mobileNo = cleanStringParameter(req.getMobileNo());
+            String patientName = cleanStringParameter(req.getPatientName());
+            String uhidNo=cleanStringParameter(req.getUhidNo());
 
-        String mobileNo = cleanStringParameter(req.getMobileNo());
-        String patientName = cleanStringParameter(req.getPatientName());
+            log.info("Mobile Number: {}", mobileNo);
+            log.info("Patient Name: {}", patientName);
+            log.info("UHID: {}", uhidNo);
 
-        // Single unified method handles all scenarios:
-        // - Both mobile and name provided
-        // - Name only provided
-        // - Mobile only provided
-        // - Neither provided (will return empty results)
-        Page<PatientProjection> patientList = patientRepository.searchPatients(mobileNo, patientName, pageable);
+            // Single unified method handles all scenarios:
+            // - Both mobile and name provided
+            // - Name only provided
+            // - Mobile only provided
+            // - Neither provided (will return empty results)
+            Page<PatientProjection> patientList = patientRepository.searchPatients(mobileNo, patientName, uhidNo,pageable);
 
-        return ResponseUtils.createSuccessResponse(patientList, new TypeReference<>() {});
+            return ResponseUtils.createSuccessResponse(patientList, new TypeReference<>() {});
+        }catch (Exception e){
+            log.error("searchPatient method error :: ",e);
+            throw  new RuntimeException(e);
+        }
+
+
     }
 
     public ApiResponse<FollowUpPatientResponseDetails> getPatientDetails(Long patientId, String serviceCategoryCode) {

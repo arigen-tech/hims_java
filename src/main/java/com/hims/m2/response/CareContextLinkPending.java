@@ -8,6 +8,6 @@ import lombok.Data;
 public class CareContextLinkPending {
     private String requestId;
     private CareContextLinkRequest request;
-    private String status = "TOKEN_REQUESTED"; // -> LINK_REQUESTED -> LINKED / FAILED
+    private String status = "TOKEN_REQUESTED";
     private String message;
 }

@@ -3,6 +3,7 @@ package com.hims.entity.repository;
 import com.hims.entity.DgOrderHd;
 import com.hims.entity.Inpatient;
 import com.hims.entity.Visit;
+import com.hims.m2.projection.PatientAbdmM2RecordProjection;
 import com.hims.response.PendingSampleHeaderResponse;
 import jakarta.transaction.Transactional;
 import org.springframework.data.domain.Page;
@@ -165,4 +166,136 @@ AND LOWER(h.orderStatus) IN :orderStatuses
 
 
     List<DgOrderHd> findAllByVisitId_Id(Long visitId);
+
+    @Query(
+            value = """
+        SELECT *
+        FROM (
+            -- LAB RECORDS
+            SELECT
+                p.patient_id AS "patientId",
+                v.visit_id AS "visitId",
+                md.department_name AS "departmentName",
+                CAST(v.visit_date AS DATE) AS "visitDate",
+                v.abha_linked AS "abhaLinkedStatus",
+                CAST(v.abha_linked_at AS DATE) AS "abhaLinkedDate",
+                'LAB' AS "sourceType"
+
+            FROM dg_orderhd doh
+
+            INNER JOIN visit v
+                ON v.visit_id = doh.visit_id
+
+            INNER JOIN patient p
+                ON p.patient_id = doh.patient_id
+
+            LEFT JOIN mas_department md
+                ON md.department_id = doh.department_id
+
+            WHERE p.patient_id = :patientId
+                AND UPPER(v.visit_status) = 'Y'
+                AND UPPER(doh.source) = 'LAB SOURCE'
+                AND UPPER(doh.result_validation_status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(v.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
+
+            UNION ALL
+
+            -- RADIOLOGY RECORDS
+            SELECT
+                p.patient_id AS "patientId",
+                v.visit_id AS "visitId",
+                md.department_name AS "departmentName",
+                CAST(v.visit_date AS DATE) AS "visitDate",
+                v.abha_linked AS "abhaLinkedStatus",
+                CAST(v.abha_linked_at AS DATE) AS "abhaLinkedDate",
+                'RAD' AS "sourceType"
+
+            FROM rad_orderhd roh
+            
+            INNER JOIN visit v
+                ON v.visit_id = roh.visit_id
+
+            INNER JOIN patient p
+                ON p.patient_id = roh.patient_id
+
+            LEFT JOIN mas_department md
+                ON md.department_id = roh.department_id
+
+            WHERE p.patient_id = :patientId
+                AND UPPER(v.visit_status) = 'Y'
+                AND UPPER(roh.source) = 'RADIO'
+                AND UPPER(roh.report_status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(v.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
+
+        ) AS combined_records
+
+        ORDER BY "abhaLinkedStatus" ASC,"visitDate" DESC, "visitId" DESC
+
+        """,
+
+            countQuery = """
+        SELECT COUNT(*)
+        FROM (
+            -- LAB RECORDS
+            SELECT doh.orderhd_id
+
+            FROM dg_orderhd doh
+
+            INNER JOIN visit v
+                ON v.visit_id = doh.visit_id
+
+            INNER JOIN patient p
+                ON p.patient_id = doh.patient_id
+
+            WHERE p.patient_id = :patientId
+                AND UPPER(v.visit_status) = 'Y'
+                AND UPPER(doh.source) = 'LAB SOURCE'
+                AND UPPER(doh.result_validation_status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(v.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
+
+            UNION ALL
+
+            -- RADIOLOGY RECORDS
+            SELECT roh.rad_orderhd_id
+
+            FROM rad_orderhd roh
+
+            INNER JOIN visit v
+                ON v.visit_id = roh.visit_id
+
+            INNER JOIN patient p
+                ON p.patient_id = roh.patient_id
+
+            WHERE p.patient_id = :patientId
+                AND UPPER(v.visit_status) = 'Y'
+                AND UPPER(roh.source) = 'RADIO'
+                AND UPPER(roh.report_status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(v.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
+
+        ) AS combined_count
+        """,
+
+            nativeQuery = true
+    )
+    Page<PatientAbdmM2RecordProjection> getLabAndRadPatientRecordsForAbdmM2(
+            @Param("patientId") Long patientId,
+            @Param("abhaLinkedStatus") String abhaLinkedStatus,
+            Pageable pageable
+    );
 }

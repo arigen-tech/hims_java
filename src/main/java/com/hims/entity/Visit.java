@@ -110,4 +110,11 @@ public class Visit {
     @Column(name = "cancelled_by")
     private String cancelledBy;
 
+    @Size(max = 1)
+    @Column(name = "abha_linked", length = 1)
+    private String abhaLinked = "N";          // Y once ABDM confirms the link
+
+    @Column(name = "abha_linked_at")
+    private LocalDateTime abhaLinkedAt;
+
 }

@@ -260,4 +260,14 @@ public class AppConstants {
     public static final String SURGERY_ACTION_TYPE_ADVISE = "A";
     public static final String SURGERY_ACTION_TYPE_SCHEDULE = "S";
     public static final String REFERRAL_TYPE_EXTERNAL = "E";
+
+
+    //M2 Integration Constants
+
+    public static final String OPD = "OPConsultation";
+    public static final String LAB = "DiagnosticReport";
+    public static final String FHIR_LAB_RADIO_DOCUMENT_TYPE = "DiagnosticReport";
+    public static final String FHIR_OPD_DOCUMENT_TYPE = "OPConsultation";
+
+
 }
