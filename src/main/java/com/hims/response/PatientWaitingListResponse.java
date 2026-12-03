@@ -15,6 +15,10 @@ public class PatientWaitingListResponse {
     private String tokenNo;
     private String mobileNo;
     private String patientName;
+    private Boolean isAbhaLinked;
+    private String abhaNumber;
+    private  String abhaAddress;
+    private Integer birthYear;
     private String relation;
     private String age;
     private LocalDate dob;

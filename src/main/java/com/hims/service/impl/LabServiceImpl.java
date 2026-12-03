@@ -5,6 +5,7 @@ import com.hims.constants.AppConstants;
 import com.hims.entity.*;
 import com.hims.entity.repository.*;
 import com.hims.exception.SDDException;
+import com.hims.m2.service.LabRecordNotifierService;
 import com.hims.request.*;
 import com.hims.response.*;
 import com.hims.service.LabService;
@@ -24,6 +25,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -94,6 +98,8 @@ public class LabServiceImpl implements LabService {
 
 
     private final RandomNumGenerator randomNumGenerator;
+
+    private final LabRecordNotifierService labRecordNotifier;
 
     private  final AuthUtil authUtil;
 
@@ -1064,6 +1070,7 @@ public class LabServiceImpl implements LabService {
 //            System.out.println("header = " + header);
 
             // Loop through validation list and update details
+            DgOrderHd orderHd = header.getOrderHd();
             for (ResultEntryValidationRequest validationReq : request.getValidationList()) {
                 log.debug("Processing detailId={}",
                         validationReq.getResultEntryDetailsId());
@@ -1092,13 +1099,13 @@ public class LabServiceImpl implements LabService {
                 }
 
                 //save order status in dgOrderDt
-                DgOrderDt dgOrderDt = labOrderDtRepository.findByOrderHd_IdAndInvestigation_InvestigationId(header.getOrderHd().getId(), detail.getInvestigationId().getInvestigationId());
+                DgOrderDt dgOrderDt = labOrderDtRepository.findByOrderHd_IdAndInvestigation_InvestigationId(orderHd.getId(), detail.getInvestigationId().getInvestigationId());
                 DgOrderDt byId = labOrderDtRepository.findById(dgOrderDt.getId()).orElseThrow(() -> new RuntimeException(AppConstants.LAB_ORDER_DETAIL_NOT_FOUND_ERR_MSG));
                 byId.setOrderTrackingStatus(labOrderTrackingStatusRepository.findById(resultValidatedStatusId).orElseThrow());
                 labOrderDtRepository.save(byId);
 
                 // Save each detail
-                LabTurnAroundTime labTurnAroundTime=labTurnAroundTimeRepository.findByOrderHd_IdAndInvestigation_InvestigationIdAndPatient_IdAndIsReject(header.getOrderHd().getId(),detail.getInvestigationId().getInvestigationId(),header.getHinId().getId(),false);
+                LabTurnAroundTime labTurnAroundTime=labTurnAroundTimeRepository.findByOrderHd_IdAndInvestigation_InvestigationIdAndPatient_IdAndIsReject(orderHd.getId(),detail.getInvestigationId().getInvestigationId(),header.getHinId().getId(),false);
                 labTurnAroundTime.setResultValidatedBy(userContext.getUserFullName());
                 labTurnAroundTime.setResultValidationTime(LocalDateTime.now());
                 labTurnAroundTimeRepository.save(labTurnAroundTime);
@@ -1121,6 +1128,31 @@ public class LabServiceImpl implements LabService {
                 // header.setResultUpdatedBy(currentUser.getUsername());
                 //  header.setUpdateOn(LocalDateTime.now());
                 dgResultEntryHeaderRepository.save(header);
+
+
+                boolean allResultValidatedWrtOrderHd = areAllOrderDetailsHavingSameTrackingStatus(orderHd.getId(), resultValidatedStatusId);
+                if(allResultValidatedWrtOrderHd){
+                    orderHd.setResultValidationStatus(AppConstants.STATUS_Y.toLowerCase());
+                }else{
+                    orderHd.setResultValidationStatus(AppConstants.STATUS_P.toLowerCase());
+                }
+
+                labOrderHdRepository.save(orderHd);
+
+
+                final Long notifyId = header.getResultEntryId();
+                Runnable notifyAbdm = () -> Schedulers.boundedElastic()
+                        .schedule(() -> labRecordNotifier.onResultVerified(notifyId));
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            notifyAbdm.run();
+                        }
+                    });
+                } else {
+                    notifyAbdm.run();
+                }
             }
             log.info("Result validation completed successfully. HeaderId={}",
                     request.getResultEntryHeaderId());
@@ -1780,6 +1812,16 @@ public class LabServiceImpl implements LabService {
 
     public String createInvoice() {
         return randomNumGenerator.generateOrderNumber("RES",true,true);
+    }
+
+
+    public boolean areAllOrderDetailsHavingSameTrackingStatus(
+            Long orderHdId, Long statusId) {
+
+        return labOrderDtRepository
+                .areAllOrderDetailsHavingSameTrackingStatus(
+                        orderHdId, statusId
+                );
     }
 
 }

@@ -19,6 +19,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.util.AntPathMatcher;
 
 import java.io.IOException;
 
@@ -38,6 +39,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Autowired
     private TokenBlacklistService tokenBlacklistService;
+
+    private final AntPathMatcher pathMatcher = new AntPathMatcher();
+
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -177,5 +181,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
             logger.info("Patient authenticated successfully: {}", patientId);
         }
+    }
+
+
+    /** ABDM callbacks carry ABDM's own RSA-signed token, not one of ours: do not parse it here. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return pathMatcher.match("/api/v3/hip/**", path)
+                || pathMatcher.match("/api/v3/hiu/**", path)
+                || pathMatcher.match("/api/v3/link/**", path)      // <-- new: link callback
+                || pathMatcher.match("/api/hiecm/**", path)
+                || pathMatcher.match("/v3/hip/**", path)
+                || pathMatcher.match("/api/v3/links/**", path)
+                || pathMatcher.match("/api/v3/patients/sms/**",path)
+                || pathMatcher.match("/api/v1/abdm/m2/link/sms-notify/**", path)
+                || pathMatcher.match("/api/v3/consent/**", path);
     }
 }

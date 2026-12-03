@@ -33,6 +33,12 @@ public class RadOrderHd {
     @Column(name = "order_time")
     private LocalDateTime orderTime;
 
+    @Column(name = "report_status", length = 1)
+    private String reportStatus;
+
+    @Column(name = "source", length = 20)
+    private String source;
+
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "patient_id", nullable = false)

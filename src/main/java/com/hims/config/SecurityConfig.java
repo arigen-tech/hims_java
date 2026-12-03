@@ -88,6 +88,17 @@ public class SecurityConfig {
                         .requestMatchers("/master/mas-common-status/**").permitAll()
                         .requestMatchers("/api/hiecm/**").permitAll()
                         .requestMatchers("DgMasInvestigation/price-details").permitAll()
+                        .requestMatchers(
+                                "/api/v3/hip/**",
+                                "/api/v3/hiu/**",
+                                "/api/v3/link/**",
+                                "/api/v3/links/**",
+                                "/api/hiecm/**",
+                                "/v3/hip/**",
+                                "/api/v3/patients/sms/**",
+                                "/api/v1/abdm/m2/link/sms-notify/**",
+                                "/api/v3/consent/**"
+                        ).permitAll()
                         .requestMatchers("/MobilePrivacy/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(point))

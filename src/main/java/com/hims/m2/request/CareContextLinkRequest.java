@@ -25,6 +25,6 @@ public class CareContextLinkRequest {
     public static class Ctx {
         @NotBlank private String referenceNumber;
         @NotBlank private String display;
-        private String hiType;               // e.g. OPConsultation, DiagnosticReport (VERIFY)
+        private String hiType;
     }
 }

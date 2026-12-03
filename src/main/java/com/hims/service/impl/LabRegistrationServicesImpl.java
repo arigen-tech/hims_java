@@ -982,6 +982,7 @@ public class LabRegistrationServicesImpl implements LabRegistrationServices {
             hd.setOrderNo(transactionSequenceService.generateTransactionNumber(HMISTransaction.LAB_NO, userContext.getHospitalId()));
             hd.setOrderStatus(AppConstants.STATUS_N.toLowerCase());
             hd.setCollectionStatus(AppConstants.STATUS_N.toLowerCase());
+            hd.setResultValidationStatus(AppConstants.STATUS_N.toLowerCase());
             hd.setPaymentStatus(billingEnabled
                     ? AppConstants.PAYMENT_NOT_PAID.toLowerCase()
                     : AppConstants.PAYMENT_PAID.toLowerCase());

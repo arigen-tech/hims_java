@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.security.access.method.P;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -26,7 +27,9 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
             "AND (p.patientDob = :dob OR p.patientAge = :age) AND p.patientMobileNumber = :mobileNumber AND p.patientRelation = :relation")
     Optional<Patient> findByUniqueCombination(String firstName, String lastName, MasGender gender,
                                               LocalDate dob, String age, String mobileNumber, MasRelation relation);
-    @Query(value = """
+
+    @Query(
+            value = """
         SELECT
             CONCAT(
                 COALESCE(CAST(p.p_fn AS TEXT), ''), ' ',
@@ -48,18 +51,48 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
             p.p_age AS patientAge,
             g.gender_name AS gender,
             p.p_email_id AS patientEmailId,
-            p.abha_number AS patientAbhaId,
+
+            CASE
+                WHEN pam.is_active = TRUE
+                THEN pam.abha_number
+                ELSE NULL
+            END AS patientAbhaId,
+
+            CASE
+                WHEN pam.is_active = TRUE
+                THEN pam.abha_address
+                ELSE NULL
+            END AS patientAbhaAddress,
+
+            CASE
+                WHEN pam.id IS NOT NULL
+                     AND pam.is_active = TRUE
+                THEN TRUE
+                ELSE FALSE
+            END AS isPatientAbhaLinked,
+
             m.relation_name AS relation
 
         FROM patient p
+
+        LEFT JOIN patient_abha_mapping pam
+            ON pam.patient_id = p.patient_id
+
         LEFT JOIN mas_gender g
             ON g.id = p.p_gender_id
+
         LEFT JOIN mas_relation m
             ON m.relation_id = p.p_relation_id
 
         WHERE
-            -- If both search parameters are empty, return nothing
-            (:mobileNo IS NOT NULL OR :patientName IS NOT NULL)
+            (
+                :mobileNo IS NOT NULL
+                OR :patientName IS NOT NULL
+                OR (
+                    :uhid IS NOT NULL
+                    AND TRIM(CAST(:uhid AS TEXT)) <> ''
+                )
+            )
 
             AND (
                 :mobileNo IS NULL
@@ -68,23 +101,42 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
 
             AND (
                 :patientName IS NULL
+                OR TRIM(:patientName) = ''
                 OR LOWER(
                     CONCAT(
                         COALESCE(CAST(p.p_fn AS TEXT), ''), ' ',
                         COALESCE(CAST(p.p_mn AS TEXT), ''), ' ',
                         COALESCE(CAST(p.p_ln AS TEXT), '')
                     )
-                ) LIKE LOWER(CONCAT('%', :patientName, '%'))
+                ) LIKE LOWER(
+                    CONCAT('%', TRIM(:patientName), '%')
+                )
+            )
+
+            AND (
+                :uhid IS NULL
+                OR TRIM(CAST(:uhid AS TEXT)) = ''
+                OR LOWER(TRIM(CAST(p.uhid_no AS TEXT)))
+                    LIKE LOWER(
+                        CONCAT('%', TRIM(CAST(:uhid AS TEXT)), '%')
+                    )
             )
         """,
-            nativeQuery = true,
 
             countQuery = """
         SELECT COUNT(*)
+
         FROM patient p
 
         WHERE
-            (:mobileNo IS NOT NULL OR :patientName IS NOT NULL)
+            (
+                :mobileNo IS NOT NULL
+                OR :patientName IS NOT NULL
+                OR (
+                    :uhid IS NOT NULL
+                    AND TRIM(CAST(:uhid AS TEXT)) <> ''
+                )
+            )
 
             AND (
                 :mobileNo IS NULL
@@ -93,20 +145,37 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
 
             AND (
                 :patientName IS NULL
+                OR TRIM(:patientName) = ''
                 OR LOWER(
                     CONCAT(
                         COALESCE(CAST(p.p_fn AS TEXT), ''), ' ',
                         COALESCE(CAST(p.p_mn AS TEXT), ''), ' ',
                         COALESCE(CAST(p.p_ln AS TEXT), '')
                     )
-                ) LIKE LOWER(CONCAT('%', :patientName, '%'))
+                ) LIKE LOWER(
+                    CONCAT('%', TRIM(:patientName), '%')
+                )
             )
-        """)
+
+            AND (
+                :uhid IS NULL
+                OR TRIM(CAST(:uhid AS TEXT)) = ''
+                OR LOWER(TRIM(CAST(p.uhid_no AS TEXT)))
+                    LIKE LOWER(
+                        CONCAT('%', TRIM(CAST(:uhid AS TEXT)), '%')
+                    )
+            )
+        """,
+
+            nativeQuery = true
+    )
     Page<PatientProjection> searchPatients(
             @Param("mobileNo") String mobileNo,
             @Param("patientName") String patientName,
+            @Param("uhid") String uhid,
             Pageable pageable
     );
+
 
     @Query(value = """
             SELECT DISTINCT p.* FROM patient p 
@@ -219,4 +288,9 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
     Optional<RazorpayPrefillPatientProjection> findRazorpayPrefillByPatientId(
             @Param("patientId") Long patientId
     );
+
+    // your Patient repository
+    @Query("select p from Patient p left join fetch p.patientGender where p.patientMobileNumber = :mobile")
+    List<Patient> findByMobileWithGender(@Param("mobile") String mobile);
+
 }

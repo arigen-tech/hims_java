@@ -38,6 +38,9 @@ public class DgOrderHd {
     @Column(name = "payment_status", length =1)
     private String paymentStatus;
 
+    @Column(name = "result_validation_status", length =1)
+    private String resultValidationStatus;
+
     @Column(name = "createdby")
     private String createdBy;
 
