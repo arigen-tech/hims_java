@@ -22,6 +22,8 @@ public class InpatientAdmissionDetailsResponse {
     private String age;
     private Long genderId;
     private String gender;
+    private Long bloodGroupId;
+    private String bloodGroup;
     private String contactNo;
     private String emergencyContactNo;
 

@@ -1656,6 +1656,8 @@ public class RegistrationServiceImpl implements RegistrationService {
         personal.setAge(ConverterUtils.ageCalculator(p.getDob()));
         personal.setGender(p.getGenderId());
         personal.setGenderName(p.getGenderName());
+        personal.setBloodGroupId(p.getBloodGroupId());
+        personal.setBloodGroup(p.getBloodGroupName());
         personal.setRelation(p.getRelationId());
         personal.setRelationName(p.getRelationName());
         personal.setPatientAbhaId(p.getPatientAbhaId());

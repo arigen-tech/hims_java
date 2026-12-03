@@ -34,6 +34,8 @@ public class FollowUpPatientResponseDetails {
         private String age;
         private Long gender;
         private String genderName;
+        private Long bloodGroupId;
+        private String bloodGroup;
         private Long relation;
         private String relationName;
         private String patientAbhaId;

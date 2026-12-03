@@ -28,6 +28,8 @@ public class WardWiseDetailsResponse {
     private Long diagnosisId;
     private String diagnosisType;
     private String diagnosis;
+    private Long bloodGroupId;
+    private String bloodGroup;
 
 
 
