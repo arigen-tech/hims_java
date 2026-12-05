@@ -223,6 +223,8 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
         p.p_dob AS dob,
         g.id AS genderId,
         g.gender_name AS genderName,
+        bg.blood_group_id AS bloodGroupId,
+        bg.blood_group_name AS bloodGroupName,
         r.relation_id AS relationId,
         r.relation_name AS relationName,
 
@@ -261,6 +263,7 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
 
     FROM patient p
     LEFT JOIN mas_gender g ON p.p_gender_id = g.id
+    LEFT JOIN mas_blood_group bg ON p.blood_group_id = bg.blood_group_id
     LEFT JOIN mas_relation r ON p.p_relation_id = r.relation_id
     LEFT JOIN mas_country c ON p.p_country_id = c.country_id
     LEFT JOIN mas_state s ON p.p_state_id = s.state_id

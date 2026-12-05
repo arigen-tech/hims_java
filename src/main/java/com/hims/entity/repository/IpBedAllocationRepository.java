@@ -22,6 +22,8 @@ public interface IpBedAllocationRepository extends JpaRepository<IpBedAllocation
         mds.status_code AS admissionStatus,
         p.p_age AS age,
         g.gender_code AS gender,
+        mbg.blood_group_id AS bloodGroupId,
+        mbg.blood_group_name AS bloodGroup,
 
         CASE
             WHEN p.patient_id IS NOT NULL THEN
@@ -89,6 +91,9 @@ public interface IpBedAllocationRepository extends JpaRepository<IpBedAllocation
 
     LEFT JOIN mas_gender g
         ON g.id = p.p_gender_id
+
+    LEFT JOIN mas_blood_group mbg
+        ON mbg.blood_group_id = p.blood_group_id
 
     LEFT JOIN mas_ipd_internal_status mis
         ON mis.ipd_internal_status_id = i.ip_internal_status_id

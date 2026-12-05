@@ -13,6 +13,8 @@ public interface PatientProjectionFollowUpDetails {
     String getAge();
     Long getGenderId();
     String getGenderName();
+    Long getBloodGroupId();
+    String getBloodGroupName();
     Long getRelationId();
     String getRelationName();
     String getPatientAbhaId();

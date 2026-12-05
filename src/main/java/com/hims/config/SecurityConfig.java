@@ -99,6 +99,10 @@ public class SecurityConfig {
                                 "/api/v1/abdm/m2/link/sms-notify/**",
                                 "/api/v3/consent/**"
                         ).permitAll()
+                        .requestMatchers("DgMasInvestigation/price-details").permitAll()
+                        .requestMatchers("/mobileController/getAllDoctorBySpecialityWise").permitAll()
+                        .requestMatchers("/master/department/allForDropdowns").permitAll()
+                        .requestMatchers("/mobileController/getDoctorDetailById").permitAll()
                         .requestMatchers("/MobilePrivacy/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(point))

@@ -32,6 +32,8 @@ public interface WardWiseDetailsProjection {
     Long getDiagnosisId();
     String getDiagnosisType();
     String getDiagnosis();
+    Long getBloodGroupId();
+    String getBloodGroup();
     Long getDoctorId();
 
 

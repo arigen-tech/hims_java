@@ -14,6 +14,8 @@ public interface InpatientAdmissionProjection {
     String getPatientAge();
     Long getGenderId();
     String getGenderName();
+    Long getBloodGroupId();
+    String getBloodGroupName();
     String getPatientMobileNumber();
     String getEmergencyContactNo();
 
