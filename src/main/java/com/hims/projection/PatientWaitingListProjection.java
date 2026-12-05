@@ -7,6 +7,12 @@ public interface PatientWaitingListProjection {
     Long getVisitId();
     Long getPatientId();
     String getPatientName();
+
+    Boolean getIsAbhaLinked();
+
+    String getAbhaNumber();
+
+    String getAbhaAddress();
     Integer getPatientAge();
     String getMobileNumber();
     String getVisitType();

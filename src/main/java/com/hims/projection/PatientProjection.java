@@ -12,4 +12,8 @@ public interface PatientProjection {
     String getRelation();
     String getPatientEmailId();
     String getPatientAbhaId();
+
+    String getPatientAbhaAddress();
+
+    Boolean getIsPatientAbhaLinked();
 }

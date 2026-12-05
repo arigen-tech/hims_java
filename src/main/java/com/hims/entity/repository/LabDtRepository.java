@@ -247,4 +247,32 @@ AND ots.orderStatusId IN :statuses
             Pageable pageable
     );
 
+
+
+        @Query(value = """
+        SELECT CASE
+            WHEN EXISTS (
+                SELECT 1
+                FROM dg_orderdt dt
+                WHERE dt.orderhd_id = :orderHdId
+            )
+            AND NOT EXISTS (
+                SELECT 1
+                FROM dg_orderdt dt
+                WHERE dt.orderhd_id = :orderHdId
+                  AND (
+                      dt.order_tracking_status_id IS NULL
+                      OR dt.order_tracking_status_id <> :statusId
+                  )
+            )
+            THEN TRUE
+            ELSE FALSE
+        END
+        """, nativeQuery = true)
+        boolean areAllOrderDetailsHavingSameTrackingStatus(
+                @Param("orderHdId") Long orderHdId,
+                @Param("statusId") Long statusId
+        );
+
+
 }

@@ -53,10 +53,10 @@ public class PatientAbhaMapping {
     @Column(name = "abha_profile_photo", columnDefinition = "TEXT")
     private String abhaProfilePhoto;
 
-    @Column(name = "x_token", length = 500)
+    @Column(name = "x_token", columnDefinition = "TEXT")
     private String xToken;
 
-    @Column(name = "refresh_token", length = 500)
+    @Column(name = "refresh_token", columnDefinition = "TEXT")
     private String refreshToken;
 
     @Column(name = "token_expiry")

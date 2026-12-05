@@ -69,6 +69,9 @@ public class DgSubMasInvestigation {
     @Column(name = "print_order")
     private Integer printOrder;
 
+    @Column(name = "loinc_code", length = 50)
+    private String loincCode;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_autocomplete_investigation_id")
     private DgMasInvestigation parentAutoCompeteInvestigationId;

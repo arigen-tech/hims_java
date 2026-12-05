@@ -1,6 +1,7 @@
 package com.hims.controller;
 
 import com.hims.entity.*;
+import com.hims.m1.service.MasterService;
 import com.hims.projection.ItemProjection;
 import com.hims.request.*;
 import com.hims.response.*;
@@ -377,6 +378,9 @@ public class MasterController {
 
     @Autowired
     private MasBloodDiscardReasonService masBloodDiscardReasonService;
+
+    @Autowired
+    private MasterService masterService;
 
 
     //    ================================Mas Application Controller================================//
@@ -5974,6 +5978,14 @@ public ResponseEntity<ApiResponse<PackageRateConfigResponse>> savePackageRateCon
     @GetMapping("/discard-reason/getAll/{flag}")
     public ResponseEntity<?> getMasBloodDiscardReasons(@PathVariable int flag) {
         return ResponseEntity.ok(masBloodDiscardReasonService.getAllReasons(flag));
+    }
+
+    //---------------------------------MasFhirType---------------------------------------------------
+
+    @GetMapping("/fhir-hi-types/{flag}")
+    public ResponseEntity<?> getFhirHiTypes(@PathVariable("flag") int flag) {
+
+        return  ResponseEntity.ok(masterService.getFhirHiTypes(flag));
     }
 
 }

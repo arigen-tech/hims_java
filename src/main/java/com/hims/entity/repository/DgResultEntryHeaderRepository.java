@@ -1,6 +1,7 @@
 package com.hims.entity.repository;
 
 import com.hims.entity.DgResultEntryHeader;
+import com.hims.m2.projection.PatientAbdmM2RecordProjection;
 import com.hims.projection.ResultEntryHeaderForResultValidation;
 import com.hims.response.LabInvestigationReportHeaderResponse;
 import com.hims.response.SampleHeaderForResultValidationResponse;
@@ -259,6 +260,5 @@ AND (
             @Param("patientMobileNo") String patientMobileNo,
             Pageable pageable
     );
-
 
 }

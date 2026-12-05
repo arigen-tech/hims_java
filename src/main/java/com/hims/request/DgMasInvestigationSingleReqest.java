@@ -25,8 +25,8 @@ public class DgMasInvestigationSingleReqest {
     private Integer tatHours;
     private Integer estimatedDays;
     private String contrastRequired;
-    private String loincCode;
     private String invServiceType;
+    private String hicCode;
 
 
 }

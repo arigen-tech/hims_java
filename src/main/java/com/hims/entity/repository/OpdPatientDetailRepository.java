@@ -2,6 +2,8 @@ package com.hims.entity.repository;
 
 import com.hims.entity.OpdPatientDetail;
 import com.hims.entity.Patient;
+import com.hims.m2.projection.PatientAbdmM2RecordProjection;
+import com.hims.m2.response.PatientAbdmM2RecordResponse;
 import com.hims.projection.IPDPatientWaitingListProjection;
 import com.hims.projection.PatientVitalsProjection;
 import com.hims.projection.PrevClinicalNotesAndHistoryProjection;
@@ -158,5 +160,60 @@ public interface OpdPatientDetailRepository extends JpaRepository<OpdPatientDeta
 
 
 
+    @Query(value = """
+    SELECT
+        p.patient_id AS "patientId",
+        v.visit_id AS "visitId",
+        md.department_name AS "departmentName",
+        CAST(v.visit_date AS DATE) AS "visitDate",
+        v.abha_linked AS "abhaLinkedStatus",
+        CAST(v.abha_linked_at AS DATE) AS "abhaLinkedDate"
+
+    FROM opd_patient_details opd
+
+    INNER JOIN patient p
+        ON p.patient_id = opd.patient_id
+
+    INNER JOIN visit v
+        ON v.visit_id = opd.visit_id
+
+    LEFT JOIN mas_department md
+        ON md.department_id = v.department_id
+
+    WHERE p.patient_id = :patientId
+
+    AND (
+        :abhaLinkedStatus IS NULL
+        OR :abhaLinkedStatus = ''
+        OR LOWER(v.abha_linked) = LOWER(:abhaLinkedStatus)
+    )
+
+    ORDER BY  v.abha_linked ASC , opd.opd_date DESC
+
+    """,
+            countQuery = """
+    SELECT COUNT(*)
+    FROM opd_patient_details opd
+
+    INNER JOIN patient p
+        ON p.patient_id = opd.patient_id
+
+    INNER JOIN visit v
+        ON v.visit_id = opd.visit_id
+
+    WHERE p.patient_id = :patientId
+
+    AND (
+        :abhaLinkedStatus IS NULL
+        OR :abhaLinkedStatus = ''
+        OR LOWER(v.abha_linked) = LOWER(:abhaLinkedStatus)
+    )
+    """,
+            nativeQuery = true)
+    Page<PatientAbdmM2RecordProjection> getOPConsultationPatientRecordsForAbdmM2WrtPatient(
+            @Param("patientId") Long patientId,
+            @Param("abhaLinkedStatus") String abhaLinkedStatus,
+            Pageable pageable
+    );
 
 }

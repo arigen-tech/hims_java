@@ -1057,101 +1057,161 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
     """)
     Page<PreviousOpdVitalsDetailsProjection> getPriviousOpdVitalsDetails(@Param("patientId") Long patientId,  @Param("hospitalId") Long hospitalId, @Param("visitStatus") String visitStatus, Pageable pageable);
 
-    @Query(value = """
-        SELECT 
-            v.visit_id AS visitId,
-            p.patient_id AS patientId,
+
+    @Query(
+            value = """
+        SELECT
+            v.visit_id AS "visitId",
+            p.patient_id AS "patientId",
+
             TRIM(CONCAT(
                 COALESCE(p.p_fn, ''), ' ',
                 COALESCE(p.p_mn, ''), ' ',
                 COALESCE(p.p_ln, '')
-            )) AS patientName,
-            p.p_age AS patientAge,
-            p.p_mobile_number AS mobileNumber,
-            p.p_dob AS dob,
-            g.gender_name AS gender,
-            d.department_name AS departmentName,
-            v.visit_date AS opdDate,
-            mr.relation_name AS relation,
-            
+            )) AS "patientName",
+
+            CASE
+                WHEN pam.id IS NOT NULL
+                     AND pam.is_active = TRUE
+                THEN TRUE
+                ELSE FALSE
+            END AS "isAbhaLinked",
+
+            CASE
+                WHEN pam.is_active = TRUE
+                THEN pam.abha_number
+                ELSE NULL
+            END AS "abhaNumber",
+
+            CASE
+                WHEN pam.is_active = TRUE
+                THEN pam.abha_address
+                ELSE NULL
+            END AS "abhaAddress",
+
+            p.p_age AS "patientAge",
+            p.p_mobile_number AS "mobileNumber",
+            p.p_dob AS "dob",
+            g.gender_name AS "gender",
+            d.department_name AS "departmentName",
+            v.visit_date AS "opdDate",
+            mr.relation_name AS "relation",
+
             CASE
                 WHEN v.visit_type = 'F' THEN 'Follow Up'
                 WHEN v.visit_type = 'N' THEN 'New'
                 WHEN v.visit_type = 'W' THEN 'Walk In'
-            END AS visitType,
-            v.doctor_id AS doctorId,
-            v.doctor_name AS doctorName,
-            v.token_no AS tokenNo
+            END AS "visitType",
+
+            v.doctor_id AS "doctorId",
+            v.doctor_name AS "doctorName",
+            v.token_no AS "tokenNo"
 
         FROM visit v
-        LEFT JOIN patient p ON p.patient_id = v.patient_id
-        LEFT JOIN mas_gender g ON g.id = p.p_gender_id
-        LEFT JOIN mas_relation mr ON mr.relation_id = p.p_relation_id
-        LEFT JOIN mas_department d ON d.department_id = v.department_id
+
+        LEFT JOIN patient p
+            ON p.patient_id = v.patient_id
+
+        LEFT JOIN patient_abha_mapping pam
+            ON pam.patient_id = p.patient_id
+
+        LEFT JOIN mas_gender g
+            ON g.id = p.p_gender_id
+
+        LEFT JOIN mas_relation mr
+            ON mr.relation_id = p.p_relation_id
+
+        LEFT JOIN mas_department d
+            ON d.department_id = v.department_id
 
         WHERE v.hospital_id = :hospitalId
-        AND v.department_id = :departmentId
+
+          AND v.department_id = :departmentId
+
           AND DATE(v.visit_date) = CURRENT_DATE
-        AND v.billing_status = :billingStatus
-        AND v.visit_status IN ( :visitStatuses)
 
-        AND (
-            :patientName IS NULL OR :patientName = '' OR
-            LOWER(CONCAT(
-                COALESCE(p.p_fn, ''), ' ',
-                COALESCE(p.p_mn, ''), ' ',
-                COALESCE(p.p_ln, '')
-            )) LIKE LOWER(CONCAT('%', :patientName, '%'))
-        )
+          AND v.billing_status = :billingStatus
 
-        AND (
-            :mobileNumber IS NULL OR :mobileNumber = '' OR
-            p.p_mobile_number LIKE CONCAT('%', :mobileNumber, '%')
-        )
+          AND v.visit_status IN (:visitStatuses)
 
-        AND (
-            :doctorId IS NULL OR v.doctor_id = :doctorId
-        )
+          AND (
+                :patientName IS NULL
+                OR :patientName = ''
+                OR LOWER(CONCAT(
+                    COALESCE(p.p_fn, ''), ' ',
+                    COALESCE(p.p_mn, ''), ' ',
+                    COALESCE(p.p_ln, '')
+                )) LIKE LOWER(CONCAT('%', :patientName, '%'))
+          )
 
-        AND (
-            :sessionId IS NULL OR v.session_id = :sessionId
-        )
+          AND (
+                :mobileNumber IS NULL
+                OR :mobileNumber = ''
+                OR p.p_mobile_number LIKE CONCAT('%', :mobileNumber, '%')
+          )
 
-        ORDER BY v.visit_date ASC, v.start_time ASC
+          AND (
+                :doctorId IS NULL
+                OR v.doctor_id = :doctorId
+          )
+
+          AND (
+                :sessionId IS NULL
+                OR v.session_id = :sessionId
+          )
+
+        ORDER BY
+            v.visit_date ASC,
+            v.start_time ASC
         """,
+
             countQuery = """
         SELECT COUNT(v.visit_id)
+
         FROM visit v
-        LEFT JOIN patient p ON p.patient_id = v.patient_id
+
+        LEFT JOIN patient p
+            ON p.patient_id = v.patient_id
 
         WHERE v.hospital_id = :hospitalId
-        AND v.department_id = :departmentId
-        AND v.billing_status = :billingStatus
-        AND v.visit_status IN ( :visitStatuses)
 
-        AND (
-            :patientName IS NULL OR :patientName = '' OR
-            LOWER(CONCAT(
-                COALESCE(p.p_fn, ''), ' ',
-                COALESCE(p.p_mn, ''), ' ',
-                COALESCE(p.p_ln, '')
-            )) LIKE LOWER(CONCAT('%', :patientName, '%'))
-        )
+          AND v.department_id = :departmentId
 
-        AND (
-            :mobileNumber IS NULL OR :mobileNumber = '' OR
-            p.p_mobile_number LIKE CONCAT('%', :mobileNumber, '%')
-        )
+          AND DATE(v.visit_date) = CURRENT_DATE
 
-        AND (
-            :doctorId IS NULL OR v.doctor_id = :doctorId
-        )
+          AND v.billing_status = :billingStatus
 
-        AND (
-            :sessionId IS NULL OR v.session_id = :sessionId
-        )
+          AND v.visit_status IN (:visitStatuses)
+
+          AND (
+                :patientName IS NULL
+                OR :patientName = ''
+                OR LOWER(CONCAT(
+                    COALESCE(p.p_fn, ''), ' ',
+                    COALESCE(p.p_mn, ''), ' ',
+                    COALESCE(p.p_ln, '')
+                )) LIKE LOWER(CONCAT('%', :patientName, '%'))
+          )
+
+          AND (
+                :mobileNumber IS NULL
+                OR :mobileNumber = ''
+                OR p.p_mobile_number LIKE CONCAT('%', :mobileNumber, '%')
+          )
+
+          AND (
+                :doctorId IS NULL
+                OR v.doctor_id = :doctorId
+          )
+
+          AND (
+                :sessionId IS NULL
+                OR v.session_id = :sessionId
+          )
         """,
-            nativeQuery = true)
+
+            nativeQuery = true
+    )
     Page<PatientWaitingListProjection> findWaitingPatientsByHospitalWithFilters(
             @Param("hospitalId") Long hospitalId,
             @Param("departmentId") Long departmentId,
@@ -1163,6 +1223,7 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
             @Param("sessionId") Long sessionId,
             Pageable pageable
     );
+
 
 
 

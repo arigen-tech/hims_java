@@ -2711,6 +2711,10 @@ public class OpdPatientDetailServiceImpl implements OpdPatientDetailService {
         response.setVisitType(projection.getVisitType());
         response.setDepartmentName(projection.getDepartmentName());
         response.setOpdDate(projection.getOpdDate());
+        response.setIsAbhaLinked(projection.getIsAbhaLinked());
+        response.setAbhaNumber(projection.getAbhaNumber());
+        response.setAbhaAddress(projection.getAbhaAddress());
+        response.setBirthYear(projection.getDob().getYear());
         return response;
     }
 
