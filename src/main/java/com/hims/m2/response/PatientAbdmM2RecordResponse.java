@@ -14,10 +14,12 @@ import java.time.LocalDate;
 public class PatientAbdmM2RecordResponse {
 
     private Long patientId;
-    private  Long visitId;
+    private  Long sourceId;
+    private String source;
     private String documentType;
     private String referenceNo;
     private  String departmentName;
+    private LocalDate orderDate;
     private LocalDate visitDate;
     private String abhaLinkedStatus;
     private LocalDate abhaLinkedDate;

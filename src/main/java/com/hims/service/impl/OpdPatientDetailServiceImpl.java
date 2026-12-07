@@ -371,10 +371,13 @@ public class OpdPatientDetailServiceImpl implements OpdPatientDetailService {
         }
 
 
-        opdPatientDetailRepository.save(saved);
+        OpdPatientDetail save = opdPatientDetailRepository.save(saved);
         closeVisit(visit);
+        OpdPatientDetailResponseDTO response= new OpdPatientDetailResponseDTO();
+        response.setOpdPatientDetailsId(save.getOpdPatientDetailsId());
+        response.setOpdDate(save.getOpdDate());
         log.info("Successfully completed OPD patient detail creation for visit ID: {}", visit.getId());
-        return ResponseUtils.createSuccessResponse(null, new TypeReference<>() {
+        return ResponseUtils.createSuccessResponse(response, new TypeReference<>() {
         });
     }
 
@@ -1396,6 +1399,8 @@ public class OpdPatientDetailServiceImpl implements OpdPatientDetailService {
             dgOrderHd.setCreatedOn(LocalDate.now());
             dgOrderHd.setLastChgDate(LocalDate.now());
             dgOrderHd.setLastChgTime(LocalTime.now().toString());
+            dgOrderHd.setResultValidationStatus(AppConstants.STATUS_N.toLowerCase());
+            dgOrderHd.setAbhaLinked(AppConstants.STATUS_N);
             DgOrderHd savedOrderHd = dgOrderHdRepo.save(dgOrderHd);
 
             MasServiceCategory masServiceCategory = masServiceCategoryRepository.findByServiceCateCode(serviceCategoryLab);

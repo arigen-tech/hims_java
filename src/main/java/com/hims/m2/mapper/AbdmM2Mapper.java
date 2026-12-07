@@ -28,12 +28,14 @@ public class AbdmM2Mapper {
                 new PatientAbdmM2RecordResponse();
 
         response.setPatientId(projection.getPatientId());
-        response.setVisitId(projection.getVisitId());
+        response.setSourceId(projection.getSourceId());
         response.setDocumentType(hiType);
+        response.setSource(projection.getSource());
         response.setDepartmentName(projection.getDepartmentName());
+        response.setOrderDate(projection.getOrderDate());
         response.setVisitDate(projection.getVisitDate());
 
-        response.setReferenceNo(projection.getSourceType() + "-" + projection.getVisitId());
+        response.setReferenceNo(projection.getSource() + "-" + projection.getSourceId());
 
         response.setAbhaLinkedDate(projection.getAbhaLinkedDate());
         response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
@@ -45,11 +47,28 @@ public class AbdmM2Mapper {
     public PatientAbdmM2RecordResponse mapToPatientOPConsultationRecordResponse(PatientAbdmM2RecordProjection projection,String hiType){
         PatientAbdmM2RecordResponse response=new PatientAbdmM2RecordResponse();
         response.setPatientId(projection.getPatientId());
-        response.setVisitId(projection.getVisitId());
+        response.setSourceId(projection.getSourceId());
         response.setDocumentType(hiType);
+        response.setSource(projection.getSource());
         response.setDepartmentName(projection.getDepartmentName());
+        response.setOrderDate(projection.getOrderDate());
         response.setVisitDate(projection.getVisitDate());
-        response.setReferenceNo("OPD-"+projection.getVisitId());
+        response.setReferenceNo(projection.getSource()+"-"+projection.getSourceId());
+        response.setAbhaLinkedDate(projection.getAbhaLinkedDate());
+        response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
+        return response;
+    }
+
+    public PatientAbdmM2RecordResponse mapToPrescriptionRecordResponse(PatientAbdmM2RecordProjection projection, String hiType) {
+        PatientAbdmM2RecordResponse response=new PatientAbdmM2RecordResponse();
+        response.setPatientId(projection.getPatientId());
+        response.setSourceId(projection.getSourceId());
+        response.setDocumentType(hiType);
+        response.setSource(projection.getSource());
+        response.setDepartmentName(projection.getDepartmentName());
+        response.setOrderDate(projection.getOrderDate());
+        response.setVisitDate(projection.getVisitDate());
+        response.setReferenceNo(response.getSource()+"-"+projection.getSourceId());
         response.setAbhaLinkedDate(projection.getAbhaLinkedDate());
         response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
         return response;

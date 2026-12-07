@@ -23,9 +23,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Builds the ABDM DiagnosticReport document bundle (verified lab results) for one visit.
- * Works for the OPD visit the lab orders belong to (lab billing = N) and for a separate lab-only visit
- * (lab billing = Y), because results are found through dg_orderhd.visit_id.
+ * Builds the ABDM DiagnosticReport document bundle (verified lab results) for one lab order (dg_orderhd).
+ * Results are found through dg_result_entry_header.orderhd_id, so it works for any order,
+ * whether it belongs to the OPD visit or to a separate lab-only visit.
  *
  * Each Observation carries: LOINC code (sub-investigation first, else investigation), numeric value + unit
  * (UCUM when known), structured reference range (low/high + text), HL7 interpretation flag, remarks, and a
@@ -81,23 +81,36 @@ public class DiagnosticReportBundleBuilder {
     @PersistenceContext
     private EntityManager em;
 
-    /** @return the bundle as JSON, or null when the visit has no verified result in the date range. */
+    /**
+     * @param orderHdId dg_orderhd.orderhd_id - the lab order to build the bundle for
+     * @return the bundle as JSON, or null when the order has no verified result in the date range.
+     */
     @Transactional(readOnly = true)
-    public String buildJson(Long visitId, Instant from, Instant to) {
+    public String buildJson(Long orderHdId, Instant from, Instant to) {
 
-        Visit v = em.createQuery(
-                        "select v from Visit v join fetch v.patient p left join fetch p.patientGender " +
-                                "join fetch v.hospital where v.id = :id", Visit.class)
-                .setParameter("id", visitId)
+        DgOrderHd order = em.createQuery(
+                        "select o from DgOrderHd o left join fetch o.visitId vi " +
+                                "left join fetch o.patientId p left join fetch p.patientGender " +
+                                "where o.id = :id", DgOrderHd.class)
+                .setParameter("id", orderHdId)
                 .getResultStream().findFirst()
-                .orElseThrow(() -> new IllegalStateException("Visit " + visitId + " not found"));
+                .orElseThrow(() -> new IllegalStateException("Lab order " + orderHdId + " not found"));
+
+        Visit v = order.getVisitId();                         // may be null for orders without a visit
+        com.hims.entity.Patient pat = order.getPatientId() != null ? order.getPatientId()
+                : v != null ? v.getPatient() : null;
+        if (pat == null) throw new IllegalStateException("Lab order " + orderHdId + " has no patient");
+
+        MasHospital hospital = v != null && v.getHospital() != null ? v.getHospital()
+                : order.getHospitalId() != null ? em.find(MasHospital.class, order.getHospitalId()) : null;
+        if (hospital == null) throw new IllegalStateException("Lab order " + orderHdId + " has no hospital");
 
         List<DgResultEntryHeader> headers = em.createQuery(
                         "select h from DgResultEntryHeader h left join fetch h.subChargeCodeId " +
-                                "where h.orderHd.visitId.id = :id " +
+                                "where h.orderHd.id = :id " +
                                 "and lower(h.resultStatus) = 'y' order by h.resultDate, h.resultEntryId",
                         DgResultEntryHeader.class)
-                .setParameter("id", visitId)
+                .setParameter("id", orderHdId)
                 .getResultList();
 
         ZoneId zone = ZoneId.systemDefault();
@@ -118,14 +131,14 @@ public class DiagnosticReportBundleBuilder {
         bundle.getMeta().setLastUpdated(new Date());
         bundle.setType(Bundle.BundleType.DOCUMENT);
         bundle.setTimestamp(new Date());
-        bundle.getIdentifier().setSystem("https://hims.local/bundle").setValue("DGR-" + v.getId());
+        bundle.getIdentifier().setSystem("https://hims.local/bundle").setValue("DGR-" + order.getId());
 
         Composition comp = new Composition();      // must be the first entry
         add(bundle, comp);
 
-        Reference patientRef = add(bundle, patient(v.getPatient()));
-        Reference orgRef = add(bundle, organization(v.getHospital()));
-        Reference encRef = add(bundle, encounter(v, patientRef));
+        Reference patientRef = add(bundle, patient(pat));
+        Reference orgRef = add(bundle, organization(hospital));
+        Reference encRef = add(bundle, encounter(v, order, patientRef));
 
         List<Reference> reportRefs = new ArrayList<>();
         for (DgResultEntryHeader h : headers) {
@@ -152,7 +165,7 @@ public class DiagnosticReportBundleBuilder {
         s.setCode(new CodeableConcept().addCoding(new Coding(SNOMED, "721981007", "Diagnostic studies report")));
         reportRefs.forEach(s::addEntry);
 
-        setNarrative(comp, "Diagnostic Report. Patient: " + v.getPatient().getPatientFn() + ". Status: Final.");
+        setNarrative(comp, "Diagnostic Report. Patient: " + pat.getPatientFn() + ". Status: Final.");
 
         return FHIR.newJsonParser().setPrettyPrint(false).encodeResourceToString(bundle);
     }
@@ -506,14 +519,19 @@ public class DiagnosticReportBundleBuilder {
         return r;
     }
 
-    private Encounter encounter(Visit v, Reference patientRef) {
+    private Encounter encounter(Visit v, DgOrderHd order, Reference patientRef) {
         Encounter r = new Encounter();
         r.getMeta().addProfile(PROFILE + "Encounter");
         r.setStatus(Encounter.EncounterStatus.FINISHED);
         r.setClass_(new Coding("http://terminology.hl7.org/CodeSystem/v3-ActCode", "AMB", "ambulatory"));
         r.setSubject(patientRef);
-        r.getPeriod().setStart(toDate(v.getStartTime() != null ? v.getStartTime() : v.getVisitDate()));
-        if (v.getEndTime() != null) r.getPeriod().setEnd(toDate(v.getEndTime()));
+        if (v != null) {
+            r.getPeriod().setStart(toDate(v.getStartTime() != null ? v.getStartTime() : v.getVisitDate()));
+            if (v.getEndTime() != null) r.getPeriod().setEnd(toDate(v.getEndTime()));
+        } else {                                              // no visit: use the order's own time
+            r.getPeriod().setStart(toDate(order.getOrderTime() != null ? order.getOrderTime()
+                    : order.getOrderDate() != null ? order.getOrderDate().atStartOfDay() : null));
+        }
         setNarrative(r, "Encounter: Outpatient visit");
         return r;
     }

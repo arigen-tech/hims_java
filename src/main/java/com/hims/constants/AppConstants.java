@@ -269,5 +269,5 @@ public class AppConstants {
     public static final String FHIR_LAB_RADIO_DOCUMENT_TYPE = "DiagnosticReport";
     public static final String FHIR_OPD_DOCUMENT_TYPE = "OPConsultation";
 
-
+    public static  final String FHIR_IP_OPD_PRESCRIPTION_DOCUMENT_TYPE = "Prescription";
 }
