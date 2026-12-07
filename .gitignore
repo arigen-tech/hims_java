@@ -19,3 +19,6 @@ Thumbs.db
 # Eclipse-specific files
 .classpath
 .project
+
+
+.env

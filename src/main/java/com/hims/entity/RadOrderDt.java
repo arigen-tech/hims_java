@@ -62,14 +62,16 @@ public class RadOrderDt {
     @Column(name = "report_failure_reason")
     private String reportFailureReason;
 
-    @Column(name = "hl7_mwl_status", length = Integer.MAX_VALUE)
+    @Size(max = 1)
+    @Column(name = "hl7_mwl_status", length = 1)
     private String hl7MwlStatus;
 
     @Size(max = 255)
     @Column(name = "hl7_failure_reason")
     private String hl7FailureReason;
 
-    @Column(name = "pacs_completion_status", length = Integer.MAX_VALUE)
+    @Size(max = 1)
+    @Column(name = "pacs_completion_status", length = 1)
     private String pacsCompletionStatus;
 
     @Size(max = 255)

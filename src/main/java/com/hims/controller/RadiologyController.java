@@ -91,7 +91,8 @@ public class RadiologyController {
             @Valid @RequestBody RadiologyReportRequest request,
             @RequestParam String status) {
         ApiResponse<String> response = radiologyService.saveDetailsReportForRadiology(request, status);
-        return new ResponseEntity<>(response, HttpStatus.CREATED);
+        return ResponseEntity.status(response.getStatus() != null && response.getStatus() >= 400
+                ? response.getStatus() : HttpStatus.CREATED.value()).body(response);
     }
 
     @GetMapping("/getDetailsReportForRadiology")

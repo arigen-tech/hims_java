@@ -34,6 +34,68 @@ public class Dcm4cheeHl7Service {
     @Value("${dcm4chee.hl7.connect-timeout-ms:5000}") private int connectTimeout;
     @Value("${dcm4chee.hl7.read-timeout-ms:15000}") private int readTimeout;
 
+    /** Requires a receiver configured with only the MWL_COMPLETED ORU action. */
+    public Hl7OrderResponse sendCompletion(Hl7OrderRequest request) throws Exception {
+        if (blank(request.getPatientId()).isEmpty() || blank(request.getAccessionNumber()).isEmpty()
+                || blank(request.getStudyInstanceUid()).isEmpty()) {
+            throw new IllegalArgumentException("Existing patient, accession and Study Instance UID are required");
+        }
+        String controlId = UUID.randomUUID().toString().replace("-", "");
+        try (HapiContext context = new DefaultHapiContext()) {
+            context.getParserConfiguration().setValidating(false);
+            Parser parser = context.getPipeParser();
+            String outgoing = buildCompletionMessage(request, controlId);
+            String ack = exchange(outgoing);
+            Terser response = new Terser(parser.parse(ack));
+            if (!controlId.equals(response.get("/MSA-2"))) {
+                throw new java.io.IOException("HL7 ACK message control ID does not match completion request");
+            }
+            String code = response.get("/MSA-1");
+            return new Hl7OrderResponse(code, code, request.getStudyInstanceUid(), outgoing, ack);
+        }
+    }
+
+    String buildCompletionMessage(Hl7OrderRequest request, String controlId) throws Exception {
+        try (HapiContext context = new DefaultHapiContext()) {
+            context.getParserConfiguration().setValidating(false);
+            Parser parser = context.getPipeParser();
+            String accession = escape(request.getAccessionNumber());
+            // HD Study Instance UID is consumed by the standard hl7-oru2dsr.xsl RAD-28 mapping.
+            String message = "MSH|^~\\&|MESA_OF|XYZ_RADIOLOGY|MESA_IM|XYZ_IMAGE_MANAGER|"
+                    + LocalDateTime.now().format(TS) + "||ORU^R01|" + controlId + "|P|2.3.1\r"
+                    + "PID|||" + escape(request.getPatientId()) + "^^^ADT1||"
+                    + escape(request.getLastName()) + "^" + escape(request.getFirstName()) + "||"
+                    + escape(request.getDob()) + "|" + escape(request.getGender()) + "\r"
+                    + "PV1||E\r"
+                    + "ORC|SC|" + accession + "^MESA_ORDPLC|" + accession + "^MESA_ORDFIL||CM\r"
+                    + "OBR|1|" + accession + "^MESA_ORDPLC|" + accession + "^MESA_ORDFIL|"
+                    + escape(request.getProcedureCode()) + "^" + escape(request.getProcedureName()) + "\r"
+                    + "OBX|1|HD|StudyUID^Study Instance UID^L||" + escape(request.getStudyInstanceUid()) + "||||||F\r";
+            var parsed = parser.parse(message);
+            Terser terser = new Terser(parsed);
+            terser.set("/.PV1-19-1", blank(request.getVisitId()).isEmpty()
+                    ? request.getAccessionNumber() : request.getVisitId());
+            terser.set("/.OBR-18", request.getAccessionNumber());
+            terser.set("/.OBR-19", request.getAccessionNumber());
+            terser.set("/.OBR-25", "F");
+            return parser.encode(parsed);
+        }
+    }
+
+    private String exchange(String outgoing) throws Exception {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), connectTimeout);
+            socket.setSoTimeout(readTimeout);
+            OutputStream out = socket.getOutputStream();
+            out.write(VT);
+            out.write(outgoing.getBytes(StandardCharsets.UTF_8));
+            out.write(FS);
+            out.write(CR);
+            out.flush();
+            return readMllpFrame(socket.getInputStream());
+        }
+    }
+
     public Hl7OrderResponse sendOrder(Hl7OrderRequest request) throws Exception {
         String uid = blank(request.getStudyInstanceUid()).isEmpty()
                 ? generateUid(request.getPatientId(), request.getAccessionNumber())
