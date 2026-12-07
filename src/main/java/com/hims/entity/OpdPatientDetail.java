@@ -250,5 +250,11 @@ public class OpdPatientDetail {
     @Column(name = "ref_doctor_name", length = 200)
     private String referralDoctorName;
 
+    @Column(name = "abha_linked", length = 1)
+    private String abhaLinked = "N";
+
+    @Column(name = "abha_linked_at")
+    private LocalDateTime abhaLinkedAt;
+
 
 }

@@ -20,4 +20,9 @@ public class AbdmHieRequestDt {
     @Column(name = "message", length = 500) private String message;
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "source", length = 12)   private String source;
+    @Column(name = "source_id")             private Long sourceId;
+    @Column(name = "checksum", length = 32) private String checksum;
+    @Column(name = "bundle_json", columnDefinition = "TEXT") private String bundleJson;
 }
