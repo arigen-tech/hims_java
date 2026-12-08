@@ -116,7 +116,7 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
                 CAST(v.visit_date AS DATE) AS "visitDate",
                 roh.abha_linked AS "abhaLinkedStatus",
                 CAST(roh.abha_linked_at AS DATE) AS "abhaLinkedDate",
-                'RAD' AS "source"
+                'RADIO' AS "source"
 
             FROM rad_orderhd roh
             

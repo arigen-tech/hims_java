@@ -501,8 +501,8 @@ public class LabController {
      *         or error message on failure
      */
     @PutMapping("/resultValidate")
-    public ApiResponse<String> updateAndValidateResult(@RequestBody ResultValidationUpdateRequest request) {
-        return labService.updateAndValidateResult(request);
+    public ResponseEntity<?> updateAndValidateResult(@RequestBody ResultValidationUpdateRequest request) {
+        return ResponseEntity.ok(labService.updateAndValidateResult(request));
     }
 
     /**

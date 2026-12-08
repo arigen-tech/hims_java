@@ -25,7 +25,7 @@ public interface LabService {
     ApiResponse<Page<SampleHeaderForResultValidationResponse>> getSampleHeaderForResultValidation(Long hospitalId, String patientName, String patientMobileNumber, int page, int size) ;
     ApiResponse<List<InvestigationsForResultValidation>> getInvestigationsForResultValidation(Long resultEntryHeaderId) ;
     ApiResponse<List<SubInvestigationsForResultValidationResponse>> getSubInvestigationsForResultValidation(Long resultEntryDetailId,Long investigationId);
-    ApiResponse<String> updateAndValidateResult( ResultValidationUpdateRequest request);
+    ApiResponse<LabResultValidationResponse> updateAndValidateResult( ResultValidationUpdateRequest request);
     ApiResponse<Page<ResultEntryHeaderForUpdateResponse>> getResultHeaderForUpdate(Long hospitalId,String patientName,String patientMobileNumber,int page,int size);
     ApiResponse<List<InvestigationsForResultUpdateResponse>> getInvestigationsForResultUpdate(Long orderHdId) ;
     ApiResponse<List<SubInvestigationsForResultValidationResponse>> getSubInvestigationsForResultUpdate(Long resultEntryDetailsId,Long investigationId);

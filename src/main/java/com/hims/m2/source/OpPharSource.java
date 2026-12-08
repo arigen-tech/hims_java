@@ -1,5 +1,7 @@
 package com.hims.m2.source;
 
+import com.hims.m2.fhir.OPDPrescriptionBundleBuilder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -8,11 +10,14 @@ import java.time.LocalDateTime;
 
 @Component
 @Transactional
+@RequiredArgsConstructor
 public class OpPharSource extends AbstractSource {
+
+    private final OPDPrescriptionBundleBuilder builder;
 
     public String code() { return "OP_PHAR"; }
     public String hiType() { return "Prescription"; }
-    @Override public boolean enabled() { return false; }
+    @Override public boolean enabled() { return true; }
 
     public boolean belongsToPatient(Long id, Long pid) {
         return exists("select count(h) from PatientPrescriptionHd h "
@@ -29,13 +34,13 @@ public class OpPharSource extends AbstractSource {
                 + "where h.prescriptionHdId = :id and h.patientId = :pid", id, pid, at);
     }
 
-    public String buildBundleJson(Long id, Instant from, Instant to) {
-        throw new UnsupportedOperationException("Prescription bundle builder is not written yet");
-    }
-
     @Override
     public Long visitIdOf(Long id) {
         return firstId("select h.visit.id from PatientPrescriptionHd h "
                 + "where h.prescriptionHdId = :id and h.visit is not null", id);
+    }
+
+    public String buildBundleJson(Long id, Instant from, Instant to) {
+        return builder.buildJson(id);
     }
 }

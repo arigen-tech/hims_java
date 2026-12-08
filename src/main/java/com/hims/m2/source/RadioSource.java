@@ -1,5 +1,7 @@
 package com.hims.m2.source;
 
+import com.hims.m2.fhir.RadiologyBundleBuilder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -8,11 +10,14 @@ import java.time.LocalDateTime;
 
 @Component
 @Transactional
+@RequiredArgsConstructor
 public class RadioSource extends AbstractSource {
+
+    private final RadiologyBundleBuilder radiologyBundleBuilder;
 
     public String code() { return "RADIO"; }
     public String hiType() { return "DiagnosticReport"; }
-    @Override public boolean enabled() { return false; }          // switch on when the builder exists
+    @Override public boolean enabled() { return true; }          // switch on when the builder exists
 
     public boolean belongsToPatient(Long id, Long pid) {
         return exists("select count(h) from RadOrderHd h where h.id = :id and h.patient.id = :pid", id, pid);
@@ -28,7 +33,7 @@ public class RadioSource extends AbstractSource {
     }
 
     public String buildBundleJson(Long id, Instant from, Instant to) {
-        throw new UnsupportedOperationException("Radiology bundle builder is not written yet");
+        return radiologyBundleBuilder.buildJson(id);
     }
 
     @Override
