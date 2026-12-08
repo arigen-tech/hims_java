@@ -71,6 +71,8 @@ public class IPDPatientServiceImpl implements IPDPatientService {
     private final MasDietPreferenceRepository masDietPreferenceRepository;
     @Autowired
     MasAdmissionStatusRepository masAdmissionStatusRepository;
+    @Autowired
+    MasBloodGroupRepository masBloodGroupRepository;
     private final MasRelationRepository masRelationRepository;
     private final IpNokDetailsRepository ipNokDetailsRepository;
     private final MasWardRepository masWardRepository;
@@ -349,6 +351,10 @@ public class IPDPatientServiceImpl implements IPDPatientService {
                             new RuntimeException("Hospital not found with id: " + user.getHospitalId()));
             Patient patient = patientRepository.findById(request.getPatientId())
                     .orElseThrow(() -> new RuntimeException("Patient not found with id: " + request.getPatientId()));
+            if (request.getBloodGroupeId() != null) {
+                patient.setBloodGroup(masBloodGroupRepository.getReferenceById(request.getBloodGroupeId()));
+                patientRepository.save(patient);
+            }
             Visit visit = null;
 
             if (request.getVisitId() != null) {
@@ -514,7 +520,9 @@ public class IPDPatientServiceImpl implements IPDPatientService {
                             item.getDoctorId(),
                             item.getDiagnosisId(),
                             item.getDiagnosisType(),
-                            item.getDiagnosis()
+                            item.getDiagnosis(),
+                            item.getBloodGroupId(),
+                            item.getBloodGroup()
 
                     ))
                     .toList();
@@ -3868,6 +3876,8 @@ public class IPDPatientServiceImpl implements IPDPatientService {
         response.setAge(projection.getPatientAge());
         response.setGenderId(projection.getGenderId());
         response.setGender(projection.getGenderName());
+        response.setBloodGroupId(projection.getBloodGroupId());
+        response.setBloodGroup(projection.getBloodGroupName());
         response.setContactNo(projection.getPatientMobileNumber());
         response.setEmergencyContactNo(projection.getEmergencyContactNo());
 

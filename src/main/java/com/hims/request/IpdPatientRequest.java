@@ -33,6 +33,8 @@ public class IpdPatientRequest {
     @NotNull(message = "Patient id is required")
     private Long patientId;
 
+    private Long bloodGroupeId;
+
     private Long visitId;
 
     @NotNull(message = "Admission date is required")

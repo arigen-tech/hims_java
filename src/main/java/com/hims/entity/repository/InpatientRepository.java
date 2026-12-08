@@ -143,6 +143,8 @@ AND (
             p.patientAge AS patientAge,
             g.id AS genderId,
             g.genderName AS genderName,
+            bg.bloodGroupId AS bloodGroupId,
+            bg.bloodGroupName AS bloodGroupName,
             p.patientMobileNumber AS patientMobileNumber,
              p.emerMobile AS emergencyContactNo,
 
@@ -170,6 +172,7 @@ AND (
         FROM Inpatient i
         JOIN i.patient p
         LEFT JOIN p.patientGender g
+        LEFT JOIN p.bloodGroup bg
         LEFT JOIN i.admissionCategory ac
         LEFT JOIN i.admissionType at
         LEFT JOIN i.admissionSource asrc

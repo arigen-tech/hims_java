@@ -14,6 +14,7 @@ import com.hims.request.*;
 import com.hims.response.*;
 import com.hims.service.BillingService;
 import com.hims.service.Dcm4cheeHl7Service;
+import com.hims.service.Dcm4cheeMwlCompletionService;
 import com.hims.service.RadiologyService;
 import com.hims.service.TransactionSequenceService;
 import com.hims.service.UserContextService;
@@ -45,7 +46,7 @@ import static com.hims.helperUtil.ConverterUtils.ageCalculator;
 public class RadiologyServiceImpl implements RadiologyService {
     @Autowired
     RandomNumGenerator randomNumGenerator;
-    private static final Logger log = LoggerFactory.getLogger(LabRegistrationServicesImpl.class);
+    private static final Logger log = LoggerFactory.getLogger(RadiologyServiceImpl.class);
     @Autowired
     AuthUtil authUtil;
     @Autowired
@@ -100,6 +101,8 @@ public class RadiologyServiceImpl implements RadiologyService {
     private PacsHmisStudyRepository pacsHmisStudyRepository;
     @Autowired
     private Dcm4cheeHl7Service dcm4cheeHl7Service;
+    @Autowired
+    private Dcm4cheeMwlCompletionService dcm4cheeMwlCompletionService;
     @Autowired
     private TransactionSequenceService transactionSequenceService;
 
@@ -1207,26 +1210,7 @@ public class RadiologyServiceImpl implements RadiologyService {
             return null;
         }
 
-        Hl7OrderRequest request = new Hl7OrderRequest();
-        request.setPatientId(uhid);
-        request.setFirstName(patient.getPatientFn());
-        request.setLastName(patient.getPatientLn());
-        request.setDob(patient.getPatientDob() == null ? "" : patient.getPatientDob().format(DateTimeFormatter.BASIC_ISO_DATE));
-        request.setGender(patient.getPatientGender() == null ? "U" : patient.getPatientGender().getGenderCode());
-        request.setPhone(patient.getPatientMobileNumber());
-        request.setVisitId(header.getInpatient() != null && header.getInpatient().getInpatientId() != null
-                ? header.getInpatient().getInpatientId().toString()
-                : header.getVisit() == null ? "" : header.getVisit().getId().toString());
-        String doctorName = header.getVisit() != null && header.getVisit().getDoctorName() != null
-                ? header.getVisit().getDoctorName() : header.getPrescribedBy();
-        request.setDoctorName(doctorName);
-        request.setDepartment(header.getDepartment() == null ? "Radiology" : header.getDepartment().getDepartmentName());
-        request.setAccessionNumber(accession);
-        request.setProcedureCode(radDt.getInvestigation().getInvestigationId().toString());
-        request.setProcedureName(radDt.getInvestigation().getInvestigationName());
-        request.setModality(resolvePacsModality(
-                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubCode(),
-                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubName()));
+        Hl7OrderRequest request = buildPacsOrderRequest(radDt);
 
         Hl7OrderResponse sent;
         try {
@@ -1259,8 +1243,35 @@ public class RadiologyServiceImpl implements RadiologyService {
         return null;
     }
 
+    private Hl7OrderRequest buildPacsOrderRequest(RadOrderDt radDt) {
+        RadOrderHd header = radDt.getRadOrderhd();
+        Patient patient = header.getPatient();
+        Hl7OrderRequest request = new Hl7OrderRequest();
+        request.setPatientId(patient.getUhidNo());
+        request.setFirstName(patient.getPatientFn());
+        request.setLastName(patient.getPatientLn());
+        request.setDob(patient.getPatientDob() == null ? "" : patient.getPatientDob().format(DateTimeFormatter.BASIC_ISO_DATE));
+        request.setGender(patient.getPatientGender() == null ? "U" : patient.getPatientGender().getGenderCode());
+        request.setPhone(patient.getPatientMobileNumber());
+        request.setVisitId(header.getInpatient() != null && header.getInpatient().getInpatientId() != null
+                ? header.getInpatient().getInpatientId().toString()
+                : header.getVisit() == null ? "" : header.getVisit().getId().toString());
+        String doctorName = header.getVisit() != null && header.getVisit().getDoctorName() != null
+                ? header.getVisit().getDoctorName() : header.getPrescribedBy();
+        request.setDoctorName(doctorName);
+        request.setDepartment(header.getDepartment() == null ? "Radiology" : header.getDepartment().getDepartmentName());
+        request.setAccessionNumber(radDt.getOrderAccessionNo());
+        request.setProcedureCode(radDt.getInvestigation().getInvestigationId().toString());
+        request.setProcedureName(radDt.getInvestigation().getInvestigationName());
+        request.setModality(resolvePacsModality(
+                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubCode(),
+                radDt.getSubChargecode() == null ? null : radDt.getSubChargecode().getSubName()));
+
+        return request;
+    }
+
     private void markHl7Failure(RadOrderDt radDt, String reason) {
-        radDt.setHl7MwlStatus("Failed");
+        radDt.setHl7MwlStatus(AppConstants.STATUS_F);
         radDt.setHl7FailureReason(reason.length() > 255 ? reason.substring(0, 255) : reason);
         radOrderDtRepository.save(radDt);
     }
@@ -1307,6 +1318,9 @@ public class RadiologyServiceImpl implements RadiologyService {
     @Override
     public ApiResponse<String> saveDetailsReportForRadiology(RadiologyReportRequest request,String status) {
         try {
+            if (status == null || status.isBlank()) {
+                return ResponseUtils.createFailureResponse(null, new TypeReference<>() {}, "Report status is required", 400);
+            }
             UserContext userContext = userContextService.getCurrentUserContext();
             if (userContext == null) {
                 return ResponseUtils.createNotFoundResponse("current user not found", 404
@@ -1317,6 +1331,31 @@ public class RadiologyServiceImpl implements RadiologyService {
                 return ResponseUtils.createNotFoundResponse(
                         "RadOrderDt not found for id: " + request.getRadOrderDtId(), 404
                 );
+            }
+            if (AppConstants.STATUS_Y.equalsIgnoreCase(status.trim())) {
+                Hl7OrderRequest completion = buildPacsOrderRequest(orderDt);
+                List<PacsHmisStudy> studies = pacsHmisStudyRepository.findAllByUhidAndOrderNo(
+                        completion.getPatientId(), completion.getAccessionNumber());
+                if (studies.size() != 1) {
+                    return ResponseUtils.createFailureResponse(null, new TypeReference<>() {},
+                            "Expected exactly one existing PACS study for patient and accession; report not finalized", 409);
+                }
+                PacsHmisStudy study = studies.get(0);
+                completion.setStudyInstanceUid(study.getStudyInstanceUid());
+                try {
+                    dcm4cheeMwlCompletionService.complete(completion);
+                } catch (Exception e) {
+                    log.error("MWL completion failed for radiology detail id={}", orderDt.getId(), e);
+                    orderDt.setPacsCompletionStatus(AppConstants.STATUS_F);
+                    String reason = e.getMessage() == null ? "HL7 completion failed" : e.getMessage();
+                    orderDt.setPacsFailureReason(reason.substring(0, Math.min(reason.length(), 255)));
+                    return ResponseUtils.createFailureResponse(null, new TypeReference<>() {},
+                            "Report not finalized: " + reason, 502);
+                }
+                // This is an existing managed entity, never a new PACS study.
+                study.setStudyStatus("Completed");
+                orderDt.setPacsCompletionStatus("Y");
+                orderDt.setPacsFailureReason(null);
             }
             RadStudyReport radStudyReport = radStudyReportRepository
                     .findTopByRadOrderDt_IdOrderByRadStudyReportIdDesc(request.getRadOrderDtId())
@@ -1339,6 +1378,7 @@ public class RadiologyServiceImpl implements RadiologyService {
             return ResponseUtils.createSuccessResponse(
                     "Radiology result saved successfully", new TypeReference<>() {});
         } catch (Exception e) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             log.error("Error while saving radiology report", e);
             return ResponseUtils.createFailureResponse(null, new TypeReference<>() {},
                     "Internal Server Error", 500
