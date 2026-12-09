@@ -273,4 +273,7 @@ where
     List<Map<String, Object>> orderTrackingByInpatientIdOrAccesionNo(@Param("inpatientId") Long inpatientId, @Param("accesionNo") String accesionNo);
 
     List<RadOrderDt> findByRadOrderhd(RadOrderHd hdObj);
+
+    @Query("select dt.reportStatus from RadOrderDt dt where dt.radOrderhd.id = :headerId")
+    List<String> findReportStatusesByHeaderId(@Param("headerId") Long headerId);
 }
