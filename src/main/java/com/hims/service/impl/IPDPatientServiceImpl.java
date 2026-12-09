@@ -3405,6 +3405,7 @@ public class IPDPatientServiceImpl implements IPDPatientService {
         hd.setInvestigationRequestNo(0);
         hd.setPatientId(inpatient.getPatient());
         hd.setDiscountId(null);
+        hd.setResultValidationStatus("n");
         hd.setAppointmentDate(appointmentDate);
         hd.setCreatedBy(userContext.getUserFullName());
         hd.setLastChgBy(userContext.getUserFullName());

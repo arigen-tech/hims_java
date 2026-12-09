@@ -1332,6 +1332,9 @@ public class RadiologyServiceImpl implements RadiologyService {
                         "RadOrderDt not found for id: " + request.getRadOrderDtId(), 404
                 );
             }
+            // Serialize report saves for sibling details before changing any report data.
+            RadOrderHd orderHd = radOrderHdRepository.findByIdForReportUpdate(orderDt.getRadOrderhd().getId())
+                    .orElseThrow(() -> new IllegalStateException("Radiology order header not found"));
             if (AppConstants.STATUS_Y.equalsIgnoreCase(status.trim())) {
                 Hl7OrderRequest completion = buildPacsOrderRequest(orderDt);
                 List<PacsHmisStudy> studies = pacsHmisStudyRepository.findAllByUhidAndOrderNo(
@@ -1375,6 +1378,7 @@ public class RadiologyServiceImpl implements RadiologyService {
             orderDt.setReportStatus(status.toLowerCase().trim());
             orderDt.setLastChgBy(userContext.getUserFullName());
             orderDt.setReportDate(LocalDate.now());
+            updateOrderHeaderReportStatus(orderHd, userContext.getUserFullName());
             return ResponseUtils.createSuccessResponse(
                     "Radiology result saved successfully", new TypeReference<>() {});
         } catch (Exception e) {
@@ -1385,6 +1389,19 @@ public class RadiologyServiceImpl implements RadiologyService {
             );
         }
 
+    }
+
+    /** Recalculates the managed header within the report-save transaction, with its lock held. */
+    private void updateOrderHeaderReportStatus(RadOrderHd orderHd, String changedBy) {
+        // The JPQL query auto-flushes the current detail update and reads only status values.
+        List<String> statuses = radOrderDtRepository.findReportStatusesByHeaderId(orderHd.getId());
+        long completed = statuses.stream().filter(AppConstants.STATUS_Y::equalsIgnoreCase).count();
+        String reportStatus = completed == 0 ? AppConstants.STATUS_N
+                : completed == statuses.size() ? AppConstants.STATUS_Y : AppConstants.STATUS_P;
+        if (!reportStatus.equals(orderHd.getReportStatus())) {
+            orderHd.setReportStatus(reportStatus);
+            orderHd.setLastChgBy(changedBy);
+        }
     }
 
     @Override

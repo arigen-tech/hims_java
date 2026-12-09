@@ -8,6 +8,8 @@ import com.hims.service.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import jakarta.validation.Validation;
@@ -30,6 +32,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class RadiologyMwlCompletionTest {
     @Mock UserContextService userContextService;
     @Mock RadOrderDtRepository radOrderDtRepository;
+    @Mock RadOrderHdRepository radOrderHdRepository;
     @Mock RadStudyReportRepository radStudyReportRepository;
     @Mock PacsHmisStudyRepository pacsHmisStudyRepository;
     @Mock Dcm4cheeMwlCompletionService dcm4cheeMwlCompletionService;
@@ -48,6 +51,8 @@ class RadiologyMwlCompletionTest {
         Patient patient = new Patient();
         patient.setUhidNo("U1");
         RadOrderHd header = new RadOrderHd();
+        header.setId(10L);
+        header.setReportStatus("N");
         header.setPatient(patient);
         detail.setRadOrderhd(header);
         DgMasInvestigation investigation = new DgMasInvestigation();
@@ -57,6 +62,12 @@ class RadiologyMwlCompletionTest {
         request.setRadOrderDtId(1L);
         request.setReportDesc("Report");
         when(radOrderDtRepository.findById(1L)).thenReturn(Optional.of(detail));
+        when(radOrderHdRepository.findByIdForReportUpdate(10L)).thenReturn(Optional.of(header));
+    }
+
+    private void singleDetailStatuses() {
+        when(radOrderDtRepository.findReportStatusesByHeaderId(10L))
+                .thenAnswer(invocation -> List.of(detail.getReportStatus()));
     }
 
     private PacsHmisStudy existingStudy() {
@@ -71,13 +82,16 @@ class RadiologyMwlCompletionTest {
 
     @Test
     void draftNeverTouchesPacs() {
+        singleDetailStatuses();
         assertEquals(200, service.saveDetailsReportForRadiology(request, "S").getStatus());
+        assertEquals("N", detail.getRadOrderhd().getReportStatus());
         verifyNoInteractions(pacsHmisStudyRepository, dcm4cheeMwlCompletionService, dcm4cheeHl7Service);
         verify(radStudyReportRepository).save(any());
     }
 
     @Test
     void finalUpdatesOnlyExistingStudyAndReusesStoredUid() throws Exception {
+        singleDetailStatuses();
         PacsHmisStudy study = existingStudy();
         assertEquals(200, service.saveDetailsReportForRadiology(request, " Y ").getStatus());
         verify(dcm4cheeMwlCompletionService).complete(argThat(r -> "2.25.123".equals(r.getStudyInstanceUid())
@@ -85,6 +99,7 @@ class RadiologyMwlCompletionTest {
         assertEquals("Completed", study.getStudyStatus());
         assertEquals("Y", detail.getPacsCompletionStatus());
         assertEquals("y", detail.getReportStatus());
+        assertEquals("Y", detail.getRadOrderhd().getReportStatus());
         verify(pacsHmisStudyRepository, never()).save(any());
         verifyNoInteractions(dcm4cheeHl7Service);
     }
@@ -94,6 +109,8 @@ class RadiologyMwlCompletionTest {
         assertEquals(409, service.saveDetailsReportForRadiology(request, "Y").getStatus());
         verifyNoInteractions(radStudyReportRepository, dcm4cheeMwlCompletionService, dcm4cheeHl7Service);
         assertEquals("s", detail.getReportStatus());
+        assertEquals("N", detail.getRadOrderhd().getReportStatus());
+        verify(radOrderDtRepository, never()).findReportStatusesByHeaderId(anyLong());
         verify(pacsHmisStudyRepository, never()).save(any());
     }
 
@@ -112,10 +129,13 @@ class RadiologyMwlCompletionTest {
             assertFalse(factory.getValidator().validateProperty(detail, "pacsCompletionStatus").isEmpty());
         }
         verifyNoInteractions(radStudyReportRepository);
+        assertEquals("N", detail.getRadOrderhd().getReportStatus());
+        verify(radOrderDtRepository, never()).findReportStatusesByHeaderId(anyLong());
     }
 
     @Test
     void retryFinalizesHimsWhenPacsCompletedButPreviousVerificationFailed() {
+        singleDetailStatuses();
         PacsHmisStudy study = existingStudy();
         detail.setPacsCompletionStatus("F");
         detail.setPacsFailureReason("Previous MWL verification returned no record");
@@ -144,6 +164,32 @@ class RadiologyMwlCompletionTest {
         verifyNoInteractions(dcm4cheeHl7Service);
         verify(pacsHmisStudyRepository, never()).save(any());
         server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"y,Y", "Y,Y", "n,P", "s,P", "NULL,P"}, nullValues = "NULL")
+    void finalReportAggregatesSiblingStatuses(String siblingStatus, String expectedHeaderStatus) {
+        existingStudy();
+        when(radOrderDtRepository.findReportStatusesByHeaderId(10L))
+                .thenAnswer(invocation -> java.util.Arrays.asList(detail.getReportStatus(), siblingStatus));
+
+        assertEquals(200, service.saveDetailsReportForRadiology(request, "y").getStatus());
+        assertEquals(expectedHeaderStatus, detail.getRadOrderhd().getReportStatus());
+        InOrder inOrder = inOrder(radOrderHdRepository, radStudyReportRepository, radOrderDtRepository);
+        inOrder.verify(radOrderHdRepository).findByIdForReportUpdate(10L);
+        inOrder.verify(radStudyReportRepository).save(any());
+        inOrder.verify(radOrderDtRepository).findReportStatusesByHeaderId(10L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"y,P", "s,N", "n,N"})
+    void savingDraftRecalculatesPreviouslyCompletedHeader(String siblingStatus, String expectedHeaderStatus) {
+        detail.getRadOrderhd().setReportStatus("Y");
+        when(radOrderDtRepository.findReportStatusesByHeaderId(10L))
+                .thenAnswer(invocation -> List.of(detail.getReportStatus(), siblingStatus));
+
+        assertEquals(200, service.saveDetailsReportForRadiology(request, "s").getStatus());
+        assertEquals(expectedHeaderStatus, detail.getRadOrderhd().getReportStatus());
     }
 
 }
