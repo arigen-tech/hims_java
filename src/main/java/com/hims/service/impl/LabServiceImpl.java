@@ -1041,7 +1041,7 @@ public class LabServiceImpl implements LabService {
 
     @Override
     @Transactional
-    public ApiResponse<String> updateAndValidateResult( ResultValidationUpdateRequest request) {
+    public ApiResponse<LabResultValidationResponse> updateAndValidateResult( ResultValidationUpdateRequest request) {
         log.info("Starting result validation. HeaderId={}",
                 request.getResultEntryHeaderId());
 
@@ -1127,18 +1127,7 @@ public class LabServiceImpl implements LabService {
                 header.setResultVerifiedBy(Math.toIntExact(userContext.getUserId()));
                 // header.setResultUpdatedBy(currentUser.getUsername());
                 //  header.setUpdateOn(LocalDateTime.now());
-                dgResultEntryHeaderRepository.save(header);
-
-
-                boolean allResultValidatedWrtOrderHd = areAllOrderDetailsHavingSameTrackingStatus(orderHd.getId(), resultValidatedStatusId);
-                if(allResultValidatedWrtOrderHd){
-                    orderHd.setResultValidationStatus(AppConstants.STATUS_Y.toLowerCase());
-                }else{
-                    orderHd.setResultValidationStatus(AppConstants.STATUS_P.toLowerCase());
-                }
-
-                labOrderHdRepository.save(orderHd);
-
+                DgResultEntryHeader save = dgResultEntryHeaderRepository.save(header);
 
                 final Long notifyId = header.getResultEntryId();
                 Runnable notifyAbdm = () -> Schedulers.boundedElastic()
@@ -1154,12 +1143,29 @@ public class LabServiceImpl implements LabService {
                     notifyAbdm.run();
                 }
             }
+
+            boolean allResultValidatedWrtOrderHd = areAllOrderDetailsHavingSameTrackingStatus(orderHd.getId(), resultValidatedStatusId);
+            if(allResultValidatedWrtOrderHd){
+                orderHd.setResultValidationStatus(AppConstants.STATUS_Y.toLowerCase());
+            }else{
+                orderHd.setResultValidationStatus(AppConstants.STATUS_P.toLowerCase());
+            }
+
+            DgOrderHd save = labOrderHdRepository.save(orderHd);
+
             log.info("Result validation completed successfully. HeaderId={}",
                     request.getResultEntryHeaderId());
 
+            LabResultValidationResponse response= new LabResultValidationResponse();
+            response.setResultEntryHeaderId(header.getResultEntryId());
+            response.setDgOrderHdId(save.getId());
+            response.setOrderDate(save.getOrderDate());
+            response.setDgOrderResultStatus(save.getResultValidationStatus());
+            response.setSource(AppConstants.SOURCE_LAB);
+
             return ResponseUtils.createSuccessResponse(
-                    AppConstants.RESULT_VALIDATION_SUCCESS_MSG,
-                    new TypeReference<String>() {
+                   response,
+                    new TypeReference<>() {
                     });
 
         } catch (Exception e) {

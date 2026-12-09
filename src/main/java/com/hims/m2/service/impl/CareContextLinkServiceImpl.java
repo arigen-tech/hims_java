@@ -3,9 +3,9 @@ package com.hims.m2.service.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.hims.constants.AppConstants;
 import com.hims.entity.Patient;
 import com.hims.entity.PatientAbhaMapping;
+import com.hims.entity.repository.OpdPatientDetailRepository;
 import com.hims.entity.repository.PatientRepository;
 import com.hims.m2.crypto.AbdmDataEncryptor;
 import com.hims.m2.entity.*;
@@ -28,6 +28,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.scheduler.Schedulers;
+import com.hims.m2.source.CareContextRef;
+import com.hims.m2.source.CareContextSource;
+import com.hims.m2.source.CareContextSources;
 
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -108,6 +111,8 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
     private final AbdmHieRequestRepository hiRequestRepo;
 
     private final AbdmHieRequestDtRepository abdmHieRequestDtRepository;
+
+    private final OpdPatientDetailRepository opdPatientDetailRepo;
     private final AbdmRequestMapService requestMapService;
     private final AbdmWebhookLogService webhookLogService;
     private final TokenCrypto tokenCrypto;
@@ -118,6 +123,8 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
 
     /** Says which record types (OPD consultation / verified lab result) a visit can share right now. */
     private final VisitHiTypeService hiTypes;
+
+    private final CareContextSources sources;
 
     private final ObjectMapper objectMapper;
 
@@ -161,6 +168,7 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
                 });
 
         if (validateClinicalIds) validateClinicalIds(req);
+        validateContexts(req);
 
         String requestId = UUID.randomUUID().toString();
 
@@ -182,6 +190,8 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             v.setPatientId(req.getPatientId());
             v.setAbhaAddress(req.getAbhaAddress());
             v.setReferenceNumber(c.getReferenceNumber());
+            v.setSource(c.getSource().trim().toUpperCase());
+            v.setSourceId(Long.valueOf(c.getSourceId().trim()));
             v.setDisplay(c.getDisplay());
             v.setHiType(c.getHiType());
             v.setStatus("TOKEN_REQUESTED");
@@ -260,18 +270,22 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
         }).orElse(null);
     }
 
-    private AbdmHieRequestDt item(String txn, String[] pair, String hiType, String status, String message) {
+    private AbdmHieRequestDt item(String txn, String[] pair, CareContextRef.Ref ref, String hiType,
+                                  String status, String message) {
         AbdmHieRequestDt i = new AbdmHieRequestDt();
         i.setTransactionId(txn);
         i.setCareContext(pair[0] + "/" + pair[1]);
         i.setPatientId(parseId(pair[0]));
-        i.setVisitId(parseId(pair[1]));
+        if (ref != null) {
+            i.setSource(ref.source());
+            i.setSourceId(ref.id());
+            i.setVisitId(visitIdOf(ref));          // null when the source record has no visit
+        }
         i.setHiType(hiType);
         i.setStatus(status);
         i.setMessage(message == null ? null : shorten(message));
         return i;
     }
-
     // ------------------------------------------------------------------
     // 4) New records on an already-linked visit -> tell ABDM (care context notify)
     //    Uses the stored link token (X-LINK-TOKEN): no generate-token call needed.
@@ -481,15 +495,16 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             }
             Patient pt = matches.get(0);
 
+            // every enabled source lists its own unlinked, final records; one "patient" object per hiType
             Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
-            for (var v : visitLinkRepo.findUnlinked(pt.getId())) {
-                String type = hiTypes.primaryType(v.getId());
-                if (type == null) continue;                      // nothing to share yet
-                String label = AppConstants.LAB.equals(type) ? "Lab visit " : "OPD visit ";
-                Map<String, Object> ctx = new HashMap<>();
-                ctx.put("referenceNumber", String.valueOf(v.getId()));
-                ctx.put("display", label + (v.getVisitDate() == null ? v.getId() : v.getVisitDate().toLocalDate()));
-                byType.computeIfAbsent(type, k -> new ArrayList<>()).add(ctx);
+            for (CareContextSource src : sources.all()) {
+                if (!src.enabled()) continue;
+                for (CareContextSource.Candidate cand : src.findUnlinked(pt.getId())) {
+                    Map<String, Object> ctx = new HashMap<>();
+                    ctx.put("referenceNumber", CareContextRef.of(src.code(), String.valueOf(cand.id())));
+                    ctx.put("display", cand.display());
+                    byType.computeIfAbsent(src.hiType(), k -> new ArrayList<>()).add(ctx);
+                }
             }
             if (byType.isEmpty()) throw new IllegalStateException("No care contexts available to link");
 
@@ -557,18 +572,26 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             if (patientRef == null) throw new IllegalStateException("Missing patient referenceNumber");
             Long pid = Long.valueOf(patientRef.trim());
 
-            List<String> visitIds = new ArrayList<>();
+            // every selected care context must be a known source, belong to the patient and be final
+            List<String> refs = new ArrayList<>();
             for (JsonNode pt : patients) {
                 for (JsonNode c : pt.path("careContexts")) {
-                    String vid = c.path("referenceNumber").asText(null);
-                    if (vid == null) continue;
-                    if (!visitLinkRepo.existsByIdAndPatient_Id(Long.valueOf(vid.trim()), pid)) {
-                        throw new IllegalStateException("Visit " + vid + " does not belong to patient " + pid);
+                    String raw = c.path("referenceNumber").asText(null);
+                    if (raw == null) continue;
+                    CareContextRef.Ref ref = CareContextRef.parse(raw);
+                    if (ref == null) throw new IllegalStateException("Unknown care context " + raw);
+                    CareContextSource src = sources.require(ref.source());
+                    if (!src.belongsToPatient(ref.id(), pid)) {
+                        throw new IllegalStateException(raw + " does not belong to patient " + pid);
                     }
-                    visitIds.add(vid.trim());
+                    if (!src.isReady(ref.id())) {
+                        throw new IllegalStateException(raw + " is not final yet");
+                    }
+                    String canonical = CareContextRef.of(ref.source(), String.valueOf(ref.id()));
+                    if (!refs.contains(canonical)) refs.add(canonical);
                 }
             }
-            if (visitIds.isEmpty()) throw new IllegalStateException("No care contexts selected");
+            if (refs.isEmpty()) throw new IllegalStateException("No care contexts selected");
 
             AbdmPatientLink l = new AbdmPatientLink();
             l.setLinkRefNumber(UUID.randomUUID().toString());
@@ -577,7 +600,7 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             String display = patients.get(0).path("display").asText(null);
             l.setPatientDisplay((display == null || display.isBlank()) ? "Patient " + pid : display);
             l.setAbhaAddress(abhaAddress);
-            l.setVisitIds(String.join(",", visitIds));
+            l.setVisitIds(String.join(",", refs));               // now "OPD-12,LAB-884"
             l.setStatus("INIT_SENT");
             l.setExpiresAt(LocalDateTime.now().plusMinutes(15));
 
@@ -650,33 +673,35 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             Long pid = Long.valueOf(l.getPatientId());
             Map<String, List<Map<String, Object>>> byType = new LinkedHashMap<>();
 
-            for (String vid : l.getVisitIds().split(",")) {
-                Long visitId = Long.valueOf(vid.trim());
+            // stored references are "OPD-12,LAB-884"; old rows may hold bare visit ids, which parse as OPD
+            for (String raw : l.getVisitIds().split(",")) {
+                CareContextRef.Ref ref = CareContextRef.parse(raw);
+                if (ref == null) throw new IllegalStateException("Unknown care context " + raw);
+                CareContextSource src = sources.require(ref.source());
+                String reference = CareContextRef.of(ref.source(), String.valueOf(ref.id()));
+                String display = contextLabel(ref);
 
-                // the type this care context is linked with: OPD record first, otherwise a verified lab result
-                String type = hiTypes.primaryType(visitId);
-                if (type == null) type = AppConstants.OPD;
-                String display = (AppConstants.LAB.equals(type) ? "Lab visit " : "OPD visit ") + vid.trim();
+                src.markLinked(ref.id(), pid, now);
 
-                visitLinkRepo.markVisitLinked(visitId, pid, now);
-
-                // so notifyNewRecords can find this visit later
+                // so notifyNewRecords can find this care context later
                 AbdmLinkCareContext cc = new AbdmLinkCareContext();
                 cc.setId(UUID.randomUUID().toString());
                 cc.setRequestId(l.getLinkRefNumber());
                 cc.setPatientId(l.getPatientId());
                 cc.setAbhaAddress(l.getAbhaAddress());
-                cc.setReferenceNumber(vid.trim());
+                cc.setReferenceNumber(reference);
+                cc.setSource(ref.source());
+                cc.setSourceId(ref.id());
                 cc.setDisplay(display);
-                cc.setHiType(type);
+                cc.setHiType(src.hiType());
                 cc.setStatus("LINKED");
                 cc.setLinkedAt(now);
                 contextRepo.save(cc);
 
                 Map<String, Object> ctx = new HashMap<>();
-                ctx.put("referenceNumber", vid.trim());
+                ctx.put("referenceNumber", reference);
                 ctx.put("display", display);
-                byType.computeIfAbsent(type, k -> new ArrayList<>()).add(ctx);
+                byType.computeIfAbsent(src.hiType(), k -> new ArrayList<>()).add(ctx);
             }
             mappingRepo.setAbhaAddressIfEmpty(pid, l.getAbhaAddress(), now);
             l.setStatus("LINKED");
@@ -804,7 +829,8 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
                 throw new IllegalStateException("Consent has expired");
             if (c.getHipId() != null && !c.getHipId().equals(hipId))
                 throw new IllegalStateException("Consent belongs to another facility");
-            if (!coversType(c, "OPConsultation") && !coversType(c, "DiagnosticReport"))
+            if (!coversType(c, "OPConsultation") && !coversType(c, "DiagnosticReport")
+                    && !coversType(c, "Prescription"))
                 throw new IllegalStateException("Consent covers no record type we can send");
             if (careContextRefs(c).isEmpty()) throw new IllegalStateException("Consent has no care contexts");
 
@@ -860,10 +886,11 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
         return s.length() > 300 ? s.substring(0, 300) : s;
     }
 
+
     /**
-     * Build, encrypt and push one page per bundle, then tell ABDM. Never logs health data.
-     * A care context can have an OPConsultation bundle (OPD record), a DiagnosticReport bundle (verified lab
-     * result) or both. A lab-only visit gets only the DiagnosticReport bundle.
+     * Build, encrypt and push one page per care context, then tell ABDM. Never logs health data.
+     * The care context reference says which source it is (OPD-12, LAB-884 ...); the source handler
+     * checks ownership and readiness and builds the bundle. Each sent bundle is kept (encrypted) in abdm_hie_request_dt.
      */
     private void transfer(String txn) {
         AbdmHieRequest r = hiRequestRepo.findById(txn).orElse(null);
@@ -877,66 +904,58 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
 
         List<Map<String, Object>> statuses = new ArrayList<>();
         List<String> errors = new ArrayList<>();
-        List<String[]> toSend = new ArrayList<>();                 // [patientRef, visitRef]
-        List<AbdmHieRequestDt> items = new ArrayList<>();        // one row per care context and record type
+        List<String[]> toSend = new ArrayList<>();                 // [patientRef, careContextRef]
+        List<AbdmHieRequestDt> items = new ArrayList<>();
 
-        // 1) numeric ids, and the visit belongs to the patient named in the consent
+        // 1) the reference is known, the source is enabled, the consent covers its type,
+        //    the record belongs to the patient named in the consent and is final
         for (String[] p : (c == null ? List.<String[]>of() : careContextPairs(c))) {
             String ref = p[1];
             Long patientId = parseId(p[0]);
-            Long visitId = parseId(ref);
+            CareContextRef.Ref parsed = CareContextRef.parse(ref);
+            CareContextSource src = parsed == null ? null : sources.find(parsed.source()).orElse(null);
+
             String problem = null;
-            if (patientId == null || visitId == null) problem = "Reference is not a HIMS id";
-            else if (!visitLinkRepo.existsByIdAndPatient_Id(visitId, patientId)) problem = "Visit not found for this patient";
+            String itemStatus = "FAILED";
+            if (patientId == null || parsed == null) problem = "Reference is not a known care context";
+            else if (src == null || !src.enabled()) problem = "Record source not supported: " + parsed.source();
+            else if (!src.belongsToPatient(parsed.id(), patientId)) problem = "Record not found for this patient";
+            else if (!coversType(c, src.hiType())) { problem = "Consent does not cover " + src.hiType(); itemStatus = "SKIPPED"; }
+            else if (!src.isReady(parsed.id())) { problem = "No records available yet"; itemStatus = "SKIPPED"; }
+
             if (problem != null) {
                 errors.add(ref + ": " + problem);
                 statuses.add(status(ref, "ERROR", problem));
-                items.add(item(txn, p, null, "FAILED", problem));
+                items.add(item(txn, p, parsed, src == null ? null : src.hiType(), itemStatus, problem));
             } else {
                 toSend.add(p);
             }
         }
 
-        // 2) build the bundles (bundleItems has the same order as bundles)
+        // 2) build one bundle per care context (bundleItems has the same order as bundles)
         List<OutBundle> bundles = new ArrayList<>();
         List<AbdmHieRequestDt> bundleItems = new ArrayList<>();
         Set<String> failedRefs = new HashSet<>();
         for (String[] p : toSend) {
             String ref = p[1];
-            Long vid = Long.valueOf(ref);
-
-            if (coversType(c, AppConstants.OPD)) {
-                try {
-                    if (hiTypes.hasOpdRecord(vid)) {
-                        bundles.add(new OutBundle(ref, AppConstants.OPD, bundleBuilder.buildJson(vid)));
-                        bundleItems.add(item(txn, p, AppConstants.OPD, "FAILED", null));   // becomes DELIVERED after the push
-                    }
-                } catch (Exception e) {
-                    log.error("OPConsultation build of care context {} failed", ref, e);
-                    errors.add(ref + " (OPConsultation): " + shorten(e.toString()));
-                    failedRefs.add(ref);
-                    items.add(item(txn, p, AppConstants.OPD, "FAILED", "Build failed: " + e));
-                }
-            }
-
-            if (coversType(c, AppConstants.LAB)) {
-                try {
-                    if (hiTypes.hasVerifiedLab(vid)) {
-                        String d = diagBuilder.buildJson(vid, from, to);
-                        if (d != null) {
-                            bundles.add(new OutBundle(ref, AppConstants.LAB, d));
-                            bundleItems.add(item(txn, p, AppConstants.LAB, "FAILED", null));
-                        }
-                    }
-                } catch (Exception e) {
-                    log.error("DiagnosticReport build of care context {} failed", ref, e);
-                    errors.add(ref + " (DiagnosticReport): " + shorten(e.toString()));
-                    items.add(item(txn, p, AppConstants.LAB, "FAILED", "Build failed: " + e));
-                }
+            CareContextRef.Ref parsed = CareContextRef.parse(ref);
+            CareContextSource src = sources.require(parsed.source());
+            try {
+                String json = src.buildBundleJson(parsed.id(), from, to);
+                if (json == null) continue;                        // nothing to send: handled by the status loop below
+                bundles.add(new OutBundle(ref, src.hiType(), json));
+                AbdmHieRequestDt it = item(txn, p, parsed, src.hiType(), "FAILED", null);   // becomes DELIVERED after the push
+                it.setBundleJson(tokenCrypto.encrypt(json));       // health data: kept encrypted, never plain text
+                bundleItems.add(it);
+            } catch (Exception e) {
+                log.error("{} build of care context {} failed", src.hiType(), ref, e);
+                errors.add(ref + " (" + src.hiType() + "): " + shorten(e.toString()));
+                failedRefs.add(ref);
+                items.add(item(txn, p, parsed, src.hiType(), "FAILED", "Build failed: " + e));
             }
         }
 
-        // 3) push one page per bundle
+        // 3) push one page per bundle (a new key pair and nonce for each page)
         Set<String> deliveredRefs = new HashSet<>();
         int delivered = 0;
         for (int i = 0; i < bundles.size(); i++) {
@@ -947,6 +966,7 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
                         AbdmDataEncryptor.encrypt(b.json(), r.getHiuPublicKey(), r.getHiuNonce());
                 String checksum = HexFormat.of().formatHex(
                         MessageDigest.getInstance("MD5").digest(b.json().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                it.setChecksum(checksum);
 
                 Map<String, Object> entry = new HashMap<>();
                 entry.put("content", enc.content());
@@ -1003,7 +1023,8 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             else {
                 errors.add(ref + ": no records available for the requested types");
                 statuses.add(status(ref, "ERROR", "No records available for the requested types"));
-                items.add(item(txn, p, null, "SKIPPED", "No records available for the requested types"));
+                items.add(item(txn, p, CareContextRef.parse(ref), null, "SKIPPED",
+                        "No records available for the requested types"));
             }
         }
         items.addAll(bundleItems);
@@ -1069,15 +1090,17 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
 
     // ---------------- our own clinical tables ----------------
 
-    /** ABDM confirmed the link: flag each visit (and save the ABHA address on the patient). Never breaks the flow. */
+    /** ABDM confirmed the link: flag each source record (and save the ABHA address on the patient). Never breaks the flow. */
     private void markClinicalRecordsLinked(AbdmLinkRequest row) {
         try {
             LocalDateTime now = LocalDateTime.now();
             Long patientDbId = Long.valueOf(row.getPatientId().trim());
             for (AbdmLinkCareContext c : contextRepo.findByRequestId(row.getRequestId())) {
-                int n = visitLinkRepo.markVisitLinked(Long.valueOf(c.getReferenceNumber().trim()), patientDbId, now);
+                CareContextRef.Ref ref = CareContextRef.parse(c.getReferenceNumber());
+                int n = ref == null ? 0 : sources.find(ref.source())
+                        .map(s -> s.markLinked(ref.id(), patientDbId, now)).orElse(0);
                 if (n == 0) {
-                    log.warn("Visit {} not found for patient {}: clinical table not updated",
+                    log.warn("Care context {} not found for patient {}: clinical table not updated",
                             c.getReferenceNumber(), row.getPatientId());
                 }
             }
@@ -1085,8 +1108,7 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
                 log.debug("patient_abha_mapping not changed for patient {} (no row, or address already set)", patientDbId);
             }
         } catch (NumberFormatException e) {
-            log.warn("patientId / referenceNumber are not numeric table ids: clinical tables not updated ({})",
-                    e.getMessage());
+            log.warn("patientId is not a numeric table id: clinical tables not updated ({})", e.getMessage());
         } catch (Exception e) {
             log.error("Could not update clinical tables for request {}: {}", row.getRequestId(), e.getMessage());
         }
@@ -1109,13 +1131,6 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
         String mapped = mapping.getAbhaAddress();
         if (mapped != null && !mapped.isBlank() && !mapped.equalsIgnoreCase(req.getAbhaAddress())) {
             throw new IllegalStateException("The ABHA address does not match the patient's ABHA mapping.");
-        }
-        for (CareContextLinkRequest.Ctx c : req.getCareContexts()) {
-            Long visitId = parseTableId(c.getReferenceNumber(), "referenceNumber");
-            if (!visitLinkRepo.existsByIdAndPatient_Id(visitId, patientDbId)) {
-                throw new IllegalStateException("Visit " + c.getReferenceNumber()
-                        + " does not exist for patient " + req.getPatientId() + ".");
-            }
         }
     }
 
@@ -1347,5 +1362,43 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
                     }
                 })
                 .subscribe(r -> { }, e -> { });
+    }
+
+    /** One cheap lookup per care context: the source exists, belongs to this patient and is final. */
+    private void validateContexts(CareContextLinkRequest req) {
+        Long pid = parseTableId(req.getPatientId(), "patientId");
+        Set<String> seen = new HashSet<>();
+        for (CareContextLinkRequest.Ctx c : req.getCareContexts()) {
+            CareContextSource s = sources.require(c.getSource());
+            Long id = parseTableId(c.getSourceId(), "sourceId");
+            String ref = c.getReferenceNumber();
+            if (!seen.add(ref)) throw new IllegalStateException("Care context " + ref + " is listed twice.");
+            if (!s.belongsToPatient(id, pid))
+                throw new IllegalStateException(ref + " does not belong to patient " + req.getPatientId() + ".");
+            if (!s.isReady(id))
+                throw new IllegalStateException(ref + " is not final yet (result or report not validated).");
+        }
+    }
+
+    /** Label shown to the patient for a care context. */
+    private static String contextLabel(CareContextRef.Ref ref) {
+        String kind = switch (ref.source()) {
+            case "LAB" -> "Lab order ";
+            case "RADIO" -> "Radiology order ";
+            case "OP_PHAR", "IP_PHAR" -> "Prescription ";
+            case "IPD" -> "Admission ";
+            default -> "OPD visit ";
+        };
+        return kind + ref.id();
+    }
+
+    /** The visit an OPD record belongs to, or null (not OPD, record missing, or no visit). */
+    private Long visitIdOf(CareContextRef.Ref ref) {
+        try {
+            return sources.find(ref.source()).map(s -> s.visitIdOf(ref.id())).orElse(null);
+        } catch (Exception e) {
+            log.warn("Could not read the visit of {}-{}: {}", ref.source(), ref.id(), e.getMessage());
+            return null;
+        }
     }
 }

@@ -102,8 +102,8 @@ public class OPDPatientController {
             @Valid @RequestBody OpdPatientDetailCreateRequest request) {
         log.info("Creating OPD patient detail - Patient ID: {}", request.getPatientId());
         ApiResponse<OpdPatientDetailResponseDTO> response = opdPatientDetailService.createOpdPatientDetail(request);
-        log.info("Successfully created OPD patient detail - Order ID: {}",
-                response.getResponse() != null ? response.getResponse().getOrderId() : "N/A");
+        log.info("Successfully created OPD patient detail - OPD patient details ID: {}",
+                response.getResponse() != null ? response.getResponse().getOpdPatientDetailsId() : "N/A");
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

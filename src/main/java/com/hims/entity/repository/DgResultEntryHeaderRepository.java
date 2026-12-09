@@ -111,14 +111,14 @@ Optional<DgResultEntryHeader> findBySampleCollectionHeaderId_SampleCollectionHea
     );
 
 
+
     @Query("""
 SELECT new com.hims.response.SampleHeaderForResultValidationResponse(
 
     h.resultEntryId,
     h.resultTime,
     h.resultDate,
-
-    
+    p.id,
     CONCAT(
         COALESCE(p.patientFn, ''), ' ',
         COALESCE(p.patientMn, ''), ' ',
@@ -128,7 +128,19 @@ SELECT new com.hims.response.SampleHeaderForResultValidationResponse(
     p.patientAge,
     p.patientMobileNumber,
     r.relationName,
+
+    FUNCTION('TO_CHAR', p.patientDob, 'YYYY'),
+
+    CASE
+        WHEN pam.id IS NOT NULL THEN true
+        ELSE false
+    END,
+
+    pam.abhaNumber,
+    pam.abhaAddress,
+
     d.departmentName,
+
     CONCAT(
         COALESCE(doc.firstName, ''), ' ',
         COALESCE(doc.middleName, ''), ' ',
@@ -145,20 +157,25 @@ SELECT new com.hims.response.SampleHeaderForResultValidationResponse(
 
 FROM DgResultEntryHeader h
 
-
 LEFT JOIN h.hinId p
-LEFT JOIN h.orderHd  oh
+LEFT JOIN h.orderHd oh
 LEFT JOIN p.patientGender g
 LEFT JOIN h.relationId r
 LEFT JOIN h.subChargeCodeId sc
 LEFT JOIN h.mainChargecodeId mc
 LEFT JOIN h.sampleCollectionHeaderId sch
-LEFT JOIN MasDepartment d ON d.id=oh.departmentId
+
+LEFT JOIN PatientAbhaMapping pam
+    ON pam.patient = p
+    AND pam.isActive = true
+
+LEFT JOIN MasDepartment d ON d.id = oh.departmentId
 LEFT JOIN sch.visitId v
 LEFT JOIN v.doctor doc
 
-WHERE h.hospitalId.id=:hospitalId
+WHERE h.hospitalId.id = :hospitalId
 AND h.resultStatus = 'n'
+
 AND (
     :patientName IS NULL OR
     LOWER(CONCAT(
@@ -167,8 +184,10 @@ AND (
         COALESCE(p.patientLn, '')
     )) LIKE :patientName
 )
+
 AND (
-    :patientMobileNumber IS NULL OR p.patientMobileNumber = :patientMobileNumber
+    :patientMobileNumber IS NULL OR
+    p.patientMobileNumber = :patientMobileNumber
 )
 """)
     Page<SampleHeaderForResultValidationResponse> getSampleHeaderForResultValidation(
@@ -177,6 +196,7 @@ AND (
             @Param("patientMobileNumber") String patientMobileNumber,
             Pageable pageable
     );
+
 
 
     @Query(value = """

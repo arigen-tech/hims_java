@@ -92,4 +92,10 @@ public class RadOrderHd {
     @JoinColumn(name = "inpatient_id")
     private Inpatient inpatient;
 
+    @Column(name = "abha_linked", length = 1)
+    private String abhaLinked = "N";
+
+    @Column(name = "abha_linked_at")
+    private LocalDateTime abhaLinkedAt;
+
 }

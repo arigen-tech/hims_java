@@ -5,11 +5,13 @@ import java.time.LocalDate;
 public interface PatientAbdmM2RecordProjection {
 
      Long getPatientId();
-     Long getVisitId();
+     Long getSourceId();
      String getDepartmentName();
+
+     LocalDate getOrderDate();
      LocalDate getVisitDate();
      String getAbhaLinkedStatus();
      LocalDate getAbhaLinkedDate();
-     String getSourceType();
+     String getSource();
 
 }

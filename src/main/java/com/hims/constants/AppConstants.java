@@ -216,7 +216,7 @@ public class AppConstants {
     public static final String SOURCE_TYPE_OPD = "OPD";
     public static final String SOURCE_TYPE_IPD = "IPD";
 
-    public static final String SOURCE_LAB = "lab source";
+    public static final String SOURCE_LAB = "LAB";
     public static final String INPATIENT_ISSUE = "IPD_ISSUE";
 
     public static final String MANDATORY_DIAGNOSIS_MESSAGE = "One is mandatory: Working Diagnosis or ICD Diagnosis";
@@ -269,5 +269,5 @@ public class AppConstants {
     public static final String FHIR_LAB_RADIO_DOCUMENT_TYPE = "DiagnosticReport";
     public static final String FHIR_OPD_DOCUMENT_TYPE = "OPConsultation";
 
-
+    public static  final String FHIR_IP_OPD_PRESCRIPTION_DOCUMENT_TYPE = "Prescription";
 }

@@ -48,4 +48,10 @@ public class AbdmLinkCareContext {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @Column(name = "source", length = 12)
+    private String source;
+
+    @Column(name = "source_id")
+    private Long sourceId;
 }

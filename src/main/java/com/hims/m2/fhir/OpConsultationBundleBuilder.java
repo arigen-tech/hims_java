@@ -57,40 +57,39 @@ public class OpConsultationBundleBuilder {
     // PUBLIC METHOD
     // =========================================================
 
+    /**
+     * @param opdPatientDetailsId opd_patient_details.opd_patient_details_id - the consultation to build the bundle for
+     */
     @Transactional(readOnly = true)
-    public String buildJson(Long visitId) {
+    public String buildJson(Long opdPatientDetailsId) {
 
-        Visit v = em.createQuery(
-                        "select v from Visit v " +
-                                "join fetch v.patient p " +
+        OpdPatientDetail o = em.createQuery(
+                        "select o from OpdPatientDetail o " +
+                                "join fetch o.visit " +
+                                "left join fetch o.patient p " +
                                 "left join fetch p.patientGender " +
-                                "join fetch v.hospital " +
-                                "left join fetch v.doctor d " +
+                                "left join fetch o.hospital " +
+                                "left join fetch o.doctor d " +
                                 "left join fetch d.employee " +
-                                "where v.id = :id",
-                        Visit.class
+                                "where o.opdPatientDetailsId = :id",
+                        OpdPatientDetail.class
                 )
-                .setParameter("id", visitId)
+                .setParameter("id", opdPatientDetailsId)
                 .getResultStream()
                 .findFirst()
                 .orElseThrow(() ->
                         new IllegalStateException(
-                                "Visit " + visitId + " not found"
+                                "OPD consultation " + opdPatientDetailsId + " not found"
                         )
                 );
 
-        OpdPatientDetail o = em.createQuery(
-                        "select o from OpdPatientDetail o " +
-                                "where o.visit.id = :id " +
-                                "order by o.opdDate desc",
-                        OpdPatientDetail.class
-                )
-                .setParameter("id", visitId)
-                .setMaxResults(1)
-                .getResultStream()
-                .findFirst()
-                .orElse(null);
+        Visit v = o.getVisit();                                   // mandatory on opd_patient_details
 
+        com.hims.entity.Patient pat = o.getPatient() != null ? o.getPatient() : v.getPatient();
+        MasHospital hospital = o.getHospital() != null ? o.getHospital() : v.getHospital();
+        User doctor = o.getDoctor() != null ? o.getDoctor() : v.getDoctor();
+
+        // Medicines: prescriptions saved against the same visit.
         List<PatientPrescriptionDt> meds = em.createQuery(
                         "select d from PatientPrescriptionDt d " +
                                 "join fetch d.storeItem " +
@@ -100,10 +99,28 @@ public class OpConsultationBundleBuilder {
                                 "where h.visit.id = :id)",
                         PatientPrescriptionDt.class
                 )
-                .setParameter("id", visitId)
+                .setParameter("id", v.getId())
                 .getResultList();
 
-        Bundle bundle = build(v, o, meds);
+        // Lab billing = 'N': the lab order is already in dg_orderhd under the same visit,
+        // so its order number is attached to the lab ServiceRequests. With lab billing = 'Y'
+        // there is no order yet and the investigations come only from lab_advised.
+        String labOrderNo = null;
+        if (isYes(o.getLabFlag())) {
+            labOrderNo = em.createQuery(
+                            "select x.orderNo from DgOrderHd x " +
+                                    "where x.visitId.id = :id and x.orderNo is not null " +
+                                    "order by x.id desc",
+                            String.class
+                    )
+                    .setParameter("id", v.getId())
+                    .setMaxResults(1)
+                    .getResultStream()
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        Bundle bundle = build(o, v, pat, hospital, doctor, meds, labOrderNo);
 
         return FHIR.newJsonParser()
                 .setPrettyPrint(false)
@@ -116,9 +133,13 @@ public class OpConsultationBundleBuilder {
     // =========================================================
 
     private Bundle build(
-            Visit v,
             OpdPatientDetail o,
-            List<PatientPrescriptionDt> meds
+            Visit v,
+            com.hims.entity.Patient pat,
+            MasHospital hospital,
+            User doctor,
+            List<PatientPrescriptionDt> meds,
+            String labOrderNo
     ) {
 
         Bundle bundle = new Bundle();
@@ -137,7 +158,7 @@ public class OpConsultationBundleBuilder {
 
         bundle.getIdentifier()
                 .setSystem("https://hims.local/bundle")
-                .setValue("OPC-" + v.getId());
+                .setValue("OPC-" + o.getOpdPatientDetailsId());
 
         // Composition must be the first entry.
         Composition comp = new Composition();
@@ -145,22 +166,24 @@ public class OpConsultationBundleBuilder {
 
         // ---- Patient ----
         Reference patientRef =
-                add(bundle, patient(v.getPatient()));
+                add(bundle, patient(pat));
 
         // ---- Organization ----
         Reference orgRef =
-                add(bundle, organization(v.getHospital()));
+                add(bundle, organization(hospital));
 
         // ---- Practitioner ----
-        Reference docRef = v.getDoctor() == null
+        Reference docRef = doctor == null
                 ? null
-                : add(bundle, practitioner(v.getDoctor()));
+                : add(bundle, practitioner(doctor));
 
         // ---- Encounter ----
         Reference encRef =
-                add(bundle, encounter(v, patientRef));
+                add(bundle, encounter(v, o, patientRef));
 
-        Date when = toDate(v.getVisitDate());
+        Date when = toDate(o.getOpdDate() != null
+                ? o.getOpdDate()
+                : v.getVisitDate());
 
 
         // =====================================================
@@ -413,28 +436,33 @@ public class OpConsultationBundleBuilder {
 
         List<Reference> orders = new ArrayList<>();
 
-        if (o != null) {
+        // lab_flag / radio_flag = 'Y': the investigations are stored comma separated in
+        // lab_advised / radio_advised. With 'N' (or no flag) the visit had no such tests.
+        if (isYes(o.getLabFlag())) {
 
-            // Laboratory investigations
             addOrders(
                     bundle,
                     orders,
                     o.getLabAdvised(),
                     "108252007",
                     "Laboratory procedure",
+                    labOrderNo,
                     patientRef,
                     encRef,
                     docRef,
                     when
             );
+        }
 
-            // Radiology investigations
+        if (isYes(o.getRadioFlag())) {
+
             addOrders(
                     bundle,
                     orders,
                     o.getRadioAdvised(),
                     "363679005",
                     "Imaging",
+                    null,
                     patientRef,
                     encRef,
                     docRef,
@@ -549,21 +577,23 @@ public class OpConsultationBundleBuilder {
             }
 
 
-            // Family history -> one FamilyMemberHistory listing the conditions
-            // ASSUMPTION: the OPD slip prints present_history under "Family History".
+            // Present history of illness -> one Condition per item (opd_patient_details.present_history)
             if (notBlank(o.getPresentHistory())) {
 
-                List<Reference> familyRefs = List.of(
-                        add(bundle, familyHistory(splitItems(o.getPresentHistory()), patientRef, when))
-                );
+                List<Reference> presentRefs = new ArrayList<>();
+                for (String item : splitItems(o.getPresentHistory())) {
+                    presentRefs.add(add(bundle, textCondition(item, patientRef, encRef, when)));
+                }
 
+                // SNOMED has no current concept for this section, so the standard LOINC section code is used
                 section(
                         comp,
-                        "422432008",
-                        "Family history section",
-                        "Family history",
+                        LOINC,
+                        "10164-2",
+                        "History of Present illness Narrative",
+                        "Present history of illness",
                         o.getPresentHistory(),
-                        familyRefs
+                        presentRefs
                 );
             }
 
@@ -737,7 +767,7 @@ public class OpConsultationBundleBuilder {
         setNarrative(
                 comp,
                 "OP Consultation Report. Patient: "
-                        + v.getPatient().getPatientFn()
+                        + pat.getPatientFn()
                         + ". Status: Final."
         );
 
@@ -948,6 +978,7 @@ public class OpConsultationBundleBuilder {
 
     private Encounter encounter(
             Visit v,
+            OpdPatientDetail o,
             Reference patientRef
     ) {
 
@@ -1232,37 +1263,6 @@ public class OpConsultationBundleBuilder {
     }
 
 
-    private org.hl7.fhir.r4.model.FamilyMemberHistory familyHistory(
-            List<String> items,
-            Reference patientRef,
-            Date when
-    ) {
-
-        org.hl7.fhir.r4.model.FamilyMemberHistory f = new org.hl7.fhir.r4.model.FamilyMemberHistory();
-
-        f.setStatus(org.hl7.fhir.r4.model.FamilyMemberHistory.FamilyHistoryStatus.PARTIAL);
-        f.setPatient(patientRef);
-        f.setDate(when);
-
-        // the slip does not say which relative, so use the generic "family member" role
-        f.setRelationship(
-                new CodeableConcept().addCoding(
-                        new Coding(
-                                "http://terminology.hl7.org/CodeSystem/v3-RoleCode",
-                                "FAMMEMB",
-                                "family member"
-                        )
-                )
-        );
-
-        for (String item : items) {
-            f.addCondition().setCode(new CodeableConcept().setText(item));
-        }
-
-        return f;
-    }
-
-
     /** Free-text note (clinical notes, advice) as an Observation with a string value. */
     private Observation noteObservation(
             String name,
@@ -1324,6 +1324,20 @@ public class OpConsultationBundleBuilder {
             List<Reference> entries
     ) {
 
+        section(c, SNOMED, code, display, title, text, entries);
+    }
+
+
+    private void section(
+            Composition c,
+            String system,
+            String code,
+            String display,
+            String title,
+            String text,
+            List<Reference> entries
+    ) {
+
         Composition.SectionComponent s =
                 c.addSection();
 
@@ -1332,7 +1346,7 @@ public class OpConsultationBundleBuilder {
         s.setCode(
                 new CodeableConcept().addCoding(
                         new Coding(
-                                SNOMED,
+                                system,
                                 code,
                                 display
                         )
@@ -1364,6 +1378,7 @@ public class OpConsultationBundleBuilder {
             String csv,
             String catCode,
             String catName,
+            String orderNo,
             Reference patientRef,
             Reference encRef,
             Reference docRef,
@@ -1403,6 +1418,14 @@ public class OpConsultationBundleBuilder {
             sr.setCode(
                     new CodeableConcept().setText(raw.trim())
             );
+
+            if (notBlank(orderNo)) {
+                sr.setRequisition(
+                        new Identifier()
+                                .setSystem("https://hims.local/lab-order")
+                                .setValue(orderNo)
+                );
+            }
 
             sr.setSubject(patientRef);
             sr.setEncounter(encRef);
@@ -1671,6 +1694,13 @@ public class OpConsultationBundleBuilder {
     // =========================================================
     // STRING HELPERS
     // =========================================================
+
+    /** 'Y' / 'y' flag columns. */
+    private boolean isYes(String flag) {
+
+        return flag != null && "y".equalsIgnoreCase(flag.trim());
+    }
+
 
     private boolean notBlank(String s) {
 

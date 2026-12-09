@@ -95,4 +95,10 @@ public class DgOrderHd {
     @JoinColumn(name = "inpatient_id")
     private Inpatient inpatientId;
 
+    @Column(name = "abha_linked", length = 1)
+    private String abhaLinked = "N";
+
+    @Column(name = "abha_linked_at")
+    private LocalDateTime abhaLinkedAt;
+
 }
