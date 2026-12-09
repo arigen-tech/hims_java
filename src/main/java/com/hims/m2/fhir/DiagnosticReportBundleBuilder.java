@@ -6,6 +6,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hl7.fhir.r4.model.*;
 import org.hl7.fhir.r4.model.Patient;
+import com.hims.m2.util.ClinicalReportPdfGenerator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,8 +82,14 @@ public class DiagnosticReportBundleBuilder {
     @Value("${abdm.m2.hip-id:}")
     private String hipId;
 
+    private static final Logger log = LoggerFactory.getLogger(DiagnosticReportBundleBuilder.class);
+
     @PersistenceContext
     private EntityManager em;
+
+    /** Generates the same lab report PDF that the HIMS prints; it is attached to the DiagnosticReports. */
+    @Autowired
+    private ClinicalReportPdfGenerator pdfGenerator;
 
     /**
      * @param orderHdId dg_orderhd.orderhd_id - the lab order to build the bundle for
@@ -140,13 +150,35 @@ public class DiagnosticReportBundleBuilder {
         Reference orgRef = add(bundle, organization(hospital));
         Reference encRef = add(bundle, encounter(v, order, patientRef));
 
-        List<Reference> reportRefs = new ArrayList<>();
+        // lab report PDF for this order; if it cannot be generated the bundle is still sent without it
+        byte[] reportPdf = null;
+        try {
+            byte[] pdf = pdfGenerator.labInvestigationPdf(Math.toIntExact(orderHdId));
+            if (pdf != null && pdf.length > 0) reportPdf = pdf;
+        } catch (Exception e) {
+            log.warn("Lab report PDF could not be generated for order {}; sending bundle without it", orderHdId, e);
+        }
+
+        // CHANGED 4: the PDF belongs to the whole order, so the order gets ONE DiagnosticReport carrying it once.
+        // Each result-entry header is built exactly as before (without the PDF), then they are merged into one.
+        List<org.hl7.fhir.r4.model.DiagnosticReport> parts = new ArrayList<>();
         for (DgResultEntryHeader h : headers) {
             org.hl7.fhir.r4.model.DiagnosticReport rep =
-                    report(bundle, h, patientRef, encRef, orgRef);
-            if (rep != null) reportRefs.add(add(bundle, rep));
+                    report(bundle, h, patientRef, encRef, orgRef, null);
+            if (rep != null) parts.add(rep);
         }
+        List<Reference> reportRefs = new ArrayList<>();
+        if (!parts.isEmpty()) reportRefs.add(add(bundle, mergeReports(parts, reportPdf)));
         if (reportRefs.isEmpty()) return null;     // verified, but no result values yet
+
+        // Previous version (one DiagnosticReport per header, the same PDF attached to each):
+        // List<Reference> reportRefs = new ArrayList<>();
+        // for (DgResultEntryHeader h : headers) {
+        //     org.hl7.fhir.r4.model.DiagnosticReport rep =
+        //             report(bundle, h, patientRef, encRef, orgRef, reportPdf);
+        //     if (rep != null) reportRefs.add(add(bundle, rep));
+        // }
+        // if (reportRefs.isEmpty()) return null;     // verified, but no result values yet
 
         comp.getMeta().addProfile(PROFILE + "DiagnosticReportRecord");
         comp.setStatus(Composition.CompositionStatus.FINAL);
@@ -173,7 +205,8 @@ public class DiagnosticReportBundleBuilder {
     // ---------------- DiagnosticReport + Observations ----------------
 
     private org.hl7.fhir.r4.model.DiagnosticReport report(
-            Bundle bundle, DgResultEntryHeader h, Reference patientRef, Reference encRef, Reference orgRef) {
+            Bundle bundle, DgResultEntryHeader h, Reference patientRef, Reference encRef, Reference orgRef,
+            byte[] reportPdf) {
 
         List<DgResultEntryDetail> details = em.createQuery(
                         "select d from DgResultEntryDetail d " +
@@ -306,6 +339,17 @@ public class DiagnosticReportBundleBuilder {
         r.setEncounter(encRef);
         r.setEffective(new DateTimeType(when));
         r.setIssued(when);
+
+        // the lab report PDF, sent along with the structured data (base64 in DiagnosticReport.presentedForm)
+        if (reportPdf != null) {
+            r.addPresentedForm(new Attachment()
+                    .setContentType("application/pdf")
+                    .setLanguage("en")
+                    .setData(reportPdf)
+                    .setSize(reportPdf.length)
+                    .setTitle("Laboratory Investigation Report")
+                    .setCreation(when));
+        }
         r.addPerformer(orgRef);
         obsRefs.forEach(r::addResult);
 
@@ -333,6 +377,94 @@ public class DiagnosticReportBundleBuilder {
 
         setReportNarrative(r, reportName, rows, templateRows, interpretation, modality, specimenRefs.keySet());
         return r;
+    }
+
+    // ---------------- CHANGED 4: one report per order ----------------
+
+    /**
+     * Folds the per-header reports of one order into the first one, so the order has ONE DiagnosticReport
+     * (all results, one conclusion block per modality) and the order's PDF is attached to it only once.
+     * With a single part the report is unchanged, apart from the PDF.
+     */
+    private org.hl7.fhir.r4.model.DiagnosticReport mergeReports(
+            List<org.hl7.fhir.r4.model.DiagnosticReport> parts, byte[] reportPdf) {
+
+        org.hl7.fhir.r4.model.DiagnosticReport base = parts.get(0);
+
+        if (parts.size() > 1) {
+            Set<String> codeTexts = new LinkedHashSet<>();
+            List<String> conclusions = new ArrayList<>();
+            StringBuilder div = new StringBuilder("<div xmlns=\"http://www.w3.org/1999/xhtml\">");
+            Date latest = base.getIssued();
+
+            for (int i = 0; i < parts.size(); i++) {
+                org.hl7.fhir.r4.model.DiagnosticReport p = parts.get(i);
+                if (notBlank(p.getCode().getText())) codeTexts.add(p.getCode().getText());
+                if (p.hasConclusion()) conclusions.add(p.getConclusion());
+                if (i > 0) div.append("<hr/>");
+                div.append(innerDiv(p));
+                if (i == 0) continue;
+
+                p.getResult().forEach(base::addResult);
+                for (Reference sp : p.getSpecimen()) {
+                    if (!hasReference(base.getSpecimen(), sp)) base.addSpecimen(sp);
+                }
+                for (CodeableConcept c : p.getCategory()) {
+                    if (!hasConcept(base.getCategory(), c)) base.addCategory(c);
+                }
+                if (p.getIssued() != null && (latest == null || p.getIssued().after(latest))) latest = p.getIssued();
+            }
+            div.append("</div>");
+
+            // a panel LOINC from one header would be wrong for the whole order, so the merged code is text only
+            if (!codeTexts.isEmpty()) base.setCode(new CodeableConcept().setText(String.join(", ", codeTexts)));
+            if (!conclusions.isEmpty()) base.setConclusion(String.join("\n\n", conclusions));
+            base.getText().setStatus(Narrative.NarrativeStatus.GENERATED).setDivAsString(div.toString());
+            if (latest != null) {
+                base.setIssued(latest);
+                base.setEffective(new DateTimeType(latest));
+            }
+        }
+
+        // the order's PDF, attached once
+        if (reportPdf != null) {
+            base.addPresentedForm(new Attachment()
+                    .setContentType("application/pdf")
+                    .setLanguage("en")
+                    .setData(reportPdf)
+                    .setSize(reportPdf.length)
+                    .setTitle("Laboratory Investigation Report")
+                    .setCreation(base.getIssued()));
+        }
+        return base;
+    }
+
+    /** The XHTML inside a resource's narrative &lt;div&gt;, without the outer div; empty when there is none. */
+    private String innerDiv(DomainResource r) {
+        try {
+            if (!r.hasText() || !r.getText().hasDiv()) return "";
+            String s = r.getText().getDivAsString();
+            int start = s.indexOf('>');
+            int end = s.lastIndexOf("</div>");
+            return (start >= 0 && end > start) ? s.substring(start + 1, end) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private boolean hasReference(List<Reference> list, Reference ref) {
+        return list.stream().anyMatch(x -> Objects.equals(x.getReference(), ref.getReference()));
+    }
+
+    private boolean hasConcept(List<CodeableConcept> list, CodeableConcept c) {
+        String key = conceptKey(c);
+        return list.stream().anyMatch(x -> Objects.equals(conceptKey(x), key));
+    }
+
+    /** The first coding code when there is one (LAB, HM, CH...), otherwise the text. */
+    private String conceptKey(CodeableConcept c) {
+        return c.hasCoding() && notBlank(c.getCodingFirstRep().getCode())
+                ? c.getCodingFirstRep().getCode() : c.getText();
     }
 
     /** Observation.referenceRange: structured low/high when the text can be parsed, plus the original text. */
