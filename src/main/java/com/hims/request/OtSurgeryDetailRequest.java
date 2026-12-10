@@ -11,6 +11,10 @@ import java.time.LocalDateTime;
 
 @Data
 public class OtSurgeryDetailRequest {
+    @NotNull(message = "status is required")
+    @Pattern(regexp = "[YDN]", message = "status must be Y, D or N")
+    private String status;
+
     @NotNull @Positive
     private Long otBookingId;
     private LocalDateTime surgeryStartDatetime;

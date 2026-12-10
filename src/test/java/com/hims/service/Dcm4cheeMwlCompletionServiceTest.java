@@ -34,6 +34,32 @@ class Dcm4cheeMwlCompletionServiceTest {
         request.setStudyInstanceUid("2.25.123");
     }
 
+    @Test
+    void lookupFailureMustNotBeTreatedAsAbsentOrder() {
+        server.expect(anything()).andRespond(withServerError());
+        assertThrows(org.springframework.web.client.HttpServerErrorException.class, () -> service.findOrder(request));
+        verifyNoInteractions(hl7);
+        server.verify();
+    }
+
+    @Test
+    void lookupRejectsDuplicateRemoteOrders() {
+        server.expect(anything()).andRespond(withSuccess("[" + item("SCHEDULED") + "," + item("SCHEDULED") + "]", MediaType.APPLICATION_JSON));
+        assertThrows(IllegalStateException.class, () -> service.findOrder(request));
+        verifyNoInteractions(hl7);
+    }
+
+    @Test
+    void lookupUsesRemoteMetadataForCompletedOrder() {
+        String remote = item("COMPLETED").replace("\"00400009\"", "\"00080060\":{\"Value\":[\"CT\"]},\"00400002\":{\"Value\":[\"20261210\"]},\"00400003\":{\"Value\":[\"123000\"]},\"00400009\"");
+        server.expect(anything()).andRespond(withSuccess("[" + remote + "]", MediaType.APPLICATION_JSON));
+        var study = service.findOrder(request);
+        assertEquals("2.25.123", study.getStudyInstanceUid());
+        assertEquals("COMPLETED", study.getStudyStatus());
+        assertEquals("CT", study.getModality());
+        verifyNoInteractions(hl7);
+    }
+
     private String item(String status) {
         return """
                 {"00100020":{"Value":["U1"]},"00100021":{"Value":["ADT1"]},

@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 @Data
 @Builder
 public class OtSurgeryDetailResponse {
+    private String status;
     private Long otBookingId;
     private Long otSurgeryExecutionId;
     private Long otSurgeryDetailId;

@@ -27,6 +27,53 @@ public class Dcm4cheeMwlCompletionService {
                 .setReadTimeout(Duration.ofSeconds(15)).build();
     }
 
+    /** Lookup includes completed items so retries never recreate a completed order. */
+    public com.hims.entity.PacsHmisStudy findOrder(Hl7OrderRequest request) {
+        if (rsUrl == null || rsUrl.isBlank()) throw new IllegalStateException("Configure dcm4chee.mwl.rs-url");
+        if (request.getPatientId() == null || request.getPatientId().isBlank()
+                || request.getAccessionNumber() == null || request.getAccessionNumber().isBlank())
+            throw new IllegalArgumentException("UHID and accession required");
+        var uri = UriComponentsBuilder.fromHttpUrl(rsUrl).pathSegment("mwlitems")
+                .queryParam("AccessionNumber", "{accession}")
+                .queryParam("ScheduledProcedureStepSequence.ScheduledProcedureStepStatus", "*")
+                .queryParam("includefield", "all").queryParam("limit", 2)
+                .encode().buildAndExpand(request.getAccessionNumber()).toUri();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.parseMediaType("application/dicom+json")));
+        if (bearerToken != null && !bearerToken.isBlank()) headers.setBearerAuth(bearerToken);
+        var response = rest.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        if (response.getStatusCode() == HttpStatus.NO_CONTENT) return null;
+        JsonNode items = response.getBody();
+        if (items == null || !items.isArray()) throw new IllegalStateException("Invalid PACS response");
+        if (items.isEmpty()) return null;
+        if (items.size() != 1) throw new IllegalStateException("Ambiguous PACS accession");
+        JsonNode item = items.get(0);
+        if (!request.getPatientId().equals(value(item, "00100020"))
+                || !request.getAccessionNumber().equals(value(item, "00080050"))
+                || !"ADT1".equals(value(item, "00100021")))
+            throw new IllegalStateException("PACS identity mismatch");
+        JsonNode sps = item.path("00400100").path("Value");
+        if (sps.size() != 1) throw new IllegalStateException("Ambiguous PACS procedure steps");
+        JsonNode step = sps.get(0);
+        String uid = value(item, "0020000D"), modality = value(step, "00080060");
+        String date = value(step, "00400002"), time = value(step, "00400003");
+        if (uid.isBlank() || modality.isBlank() || date.isBlank() || time.length() < 6)
+            throw new IllegalStateException("Incomplete PACS study metadata");
+        var study = new com.hims.entity.PacsHmisStudy();
+        study.setUhid(request.getPatientId());
+        study.setOrderNo(request.getAccessionNumber());
+        study.setStudyInstanceUid(uid);
+        study.setModality(modality);
+        study.setStudyDescription(value(item, "00321060"));
+        study.setStudyDatetime(java.time.LocalDateTime.parse(date + time.substring(0, 6),
+                java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
+        String status = value(step, "00400020");
+        if (status.isBlank()) throw new IllegalStateException("Missing PACS procedure status");
+        study.setStudyStatus(status);
+        study.setPacsSource("DCM4CHEE");
+        return study;
+    }
+
     public void complete(Hl7OrderRequest request) throws Exception {
         if (!enabled) {
             throw new IllegalStateException("MWL completion is disabled (dcm4chee.mwl.completion-enabled=false). "

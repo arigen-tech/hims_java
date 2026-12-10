@@ -154,6 +154,11 @@ public class Dcm4cheeHl7Service {
         log.info("Incoming dcm4chee HL7 ACK: {}", ackText.replace('\r', '\n'));
         String code = "UNKNOWN";
         try { code = new Terser(parser.parse(ackText)).get("MSA-1"); } catch (Exception e) { log.warn("Could not parse HL7 ACK", e); }
+        String requestControlId = new Terser(parser.parse(outgoing)).get("/MSH-10");
+        String ackControlId = new Terser(parser.parse(ackText)).get("/MSA-2");
+        if (!requestControlId.equals(ackControlId)) {
+            throw new java.io.IOException("HL7 ACK control ID does not match order request");
+        }
         return new Hl7OrderResponse(code, code, uid, outgoing, ackText);
     }
 

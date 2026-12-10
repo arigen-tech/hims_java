@@ -97,20 +97,21 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional
     public ApiResponse<OtSurgeryDetailResponse> saveSurgeryDetail(OtSurgeryDetailRequest request) {
         Long bookingId = request.getOtBookingId();
-        OtSurgeryExecution execution = executionRepository.findByOtBooking_OtBookingId(bookingId)
+        OtSurgeryExecution execution = executionRepository.findForSurgeryDetailUpdate(bookingId)
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
                         "Surgery execution not found for OT booking: " + bookingId));
         String actor = userContextService.getCurrentUserFullNameFromToken();
         OtSurgeryDetail detail = surgeryDetailRepository
                 .findByOtSurgeryExecution_OtBooking_OtBookingId(bookingId)
                 .orElse(null);
+        if (detail != null && "Y".equalsIgnoreCase(detail.getStatus())) {
+            throw new SDDException(HttpStatus.CONFLICT.value(), "Surgery details already submitted");
+        }
         if (detail == null) {
             detail = surgeryDetailMapper.toEntity(request);
             detail.setOtSurgeryExecution(execution);
-            detail.setStatus(activeStatus);
         } else {
             surgeryDetailMapper.updateEntity(request, detail);
-            detail.setStatus(activeStatus);
         }
         detail.setLastChgBy(actor);
         try {
@@ -126,7 +127,9 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
         if (request.getSurgeryEndDatetime() != null) {
             execution.setSurgeryEndDatetime(request.getSurgeryEndDatetime());
         }
-        execution.setExecutionStatus("COMPLETED");
+        if ("Y".equals(request.getStatus())) {
+            execution.setExecutionStatus("COMPLETED");
+        }
         execution.setLastChgBy(actor);
         executionRepository.save(execution);
         return success(surgeryDetailMapper.toResponse(detail));
@@ -136,7 +139,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional(readOnly = true)
     public ApiResponse<OtSurgeryDetailResponse> getSurgeryDetail(Long otBookingId) {
         OtSurgeryDetail detail = surgeryDetailRepository
-                .findByOtSurgeryExecution_OtBooking_OtBookingIdAndStatus(otBookingId, activeStatus)
+                .findByOtSurgeryExecution_OtBooking_OtBookingIdAndStatus(otBookingId)
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
                         "Surgery details not found for OT booking: " + otBookingId));
         return success(surgeryDetailMapper.toResponse(detail));

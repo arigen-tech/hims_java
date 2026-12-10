@@ -57,6 +57,7 @@ public class OtServiceImpl implements OtService {
     private final OtBookingRequestHdRepository hdRepository;
     private final OtBookingRequestDtRepository dtRepository;
     private final InpatientRepository inpatientRepository;
+    private final MasIpdInternalStatusRepository masIpdInternalStatusRepository;
     private final TransactionSequenceService transactionSequenceService;
     private final AuthUtil authUtil;
     private final PatientRepository patientRepository;
@@ -918,7 +919,12 @@ public class OtServiceImpl implements OtService {
         booking.setLastChgBy(changedBy);
         booking.setLastChgDate(now);
         otBookingRepository.save(booking);
-
+        if(normalizedStatusCode.equals(otBookingStatusSentToOt))
+        {
+            Inpatient inpatient = inpatientRepository.getById(booking.getOtBookingRequest().getAdmissionId().getInpatientId());
+            inpatient.setMasIpdInternalStatus(masIpdInternalStatusRepository.findByStatusCode("IOT"));
+            inpatientRepository.save(inpatient);
+        }
         OtBookingStatusLog statusLog = OtBookingStatusLog.builder()
                 .otBooking(booking)
                 .fromStatus(fromStatus)
