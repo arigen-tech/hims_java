@@ -35,21 +35,22 @@ public class ClinicalReportPdfGenerator {
     }
 
     // ---------------- OP pharmacy: Prescription report ----------------
-    public byte[] prescriptionReportPdf(Long prescriptionHdId) throws Exception {
-        Map<String, Object> params = baseParams();
-        // TODO: parameter name and constants from your prescription report controller
-        params.put("<prescription id parameter>", prescriptionHdId.intValue());
+    public byte[] opdPrescriptionReportPdf(Long prescriptionHdId) throws Exception {
+        Map<String , Object> params = new HashMap<>();
+        params.put("prescriptionId", prescriptionHdId.intValue());
+        params.put("path", Objects.requireNonNull(getClass().getResource(ReportConstants.ASSET_LOGO)).toString());
         return JasperReportUtil.generateAndViewPdfReport(
-                /* prescription jasper folder */ null, /* prescription jasper file */ null, params, dataSource);
+                ReportConstants.JASPER_BASE_PATH_OPD,ReportConstants.PRESCRIPTION_ISSUE_SLIP_JASPER, params, dataSource);
     }
 
     // ---------------- OPD: consultation slip ----------------
-    public byte[] opdSlipPdf(Long opdPatientDetailsId) throws Exception {
-        Map<String, Object> params = baseParams();
-        // TODO: parameter name and constants from your OPD slip controller
-        params.put("<opd id parameter>", opdPatientDetailsId.intValue());
+    public byte[] opdSlipPdf(Long visitId) throws Exception {
+        Map<String, Object> params = new HashMap<>();
+        params.put("visit_id", visitId);
+        params.put("SUBREPORT_DIR", Objects.requireNonNull(getClass().getResource(ReportConstants.JASPER_BASE_PATH_OPD + ReportConstants.OPD_SUBREPORT_DIR)).toString());
+        params.put("path", Objects.requireNonNull(getClass().getResource(ReportConstants.ASSET_LOGO)).toString());
         return JasperReportUtil.generateAndViewPdfReport(
-                /* opd slip jasper folder */ null, /* opd slip jasper file */ null, params, dataSource);
+                ReportConstants.JASPER_BASE_PATH_OPD, ReportConstants.OPD_CASESHEET_JASPER, params, dataSource);
     }
 
     private Map<String, Object> baseParams() {

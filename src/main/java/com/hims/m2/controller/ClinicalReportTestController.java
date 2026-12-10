@@ -30,14 +30,14 @@ public class ClinicalReportTestController {
         return pdf("radiology-" + radOrderDtId, () -> reportPdfGenerator.radiologyReportPdf(radOrderDtId));
     }
 
-    @GetMapping("/prescription/{prescriptionHdId}")
-    public ResponseEntity<byte[]> prescription(@PathVariable Long prescriptionHdId) {
-        return pdf("prescription-" + prescriptionHdId, () -> reportPdfGenerator.prescriptionReportPdf(prescriptionHdId));
+    @GetMapping("/opd-prescription/{prescriptionHdId}")
+    public ResponseEntity<byte[]> opdPrescription(@PathVariable Long prescriptionHdId) {
+        return pdf("prescription-" + prescriptionHdId, () -> reportPdfGenerator.opdPrescriptionReportPdf(prescriptionHdId));
     }
 
-    @GetMapping("/opd-slip/{opdPatientDetailsId}")
-    public ResponseEntity<byte[]> opdSlip(@PathVariable Long opdPatientDetailsId) {
-        return pdf("opd-slip-" + opdPatientDetailsId, () -> reportPdfGenerator.opdSlipPdf(opdPatientDetailsId));
+    @GetMapping("/opd-slip/{visitId}")
+    public ResponseEntity<byte[]> opdSlip(@PathVariable Long visitId) {
+        return pdf("opd-slip-" + visitId, () -> reportPdfGenerator.opdSlipPdf(visitId));
     }
 
     // ---------------- helpers ----------------
