@@ -1138,15 +1138,21 @@ public class RadiologyServiceImpl implements RadiologyService {
             }
 
             RadOrderDt radDt = radOrderDt.get();
-            radDt.setStudyStatus(status);
-            radOrderDtRepository.save(radDt);
             String hl7Failure = null;
 
             // Only completed radiology details are sent. Accession is unique per ordered study,
             // so repeat status updates do not create duplicate PACS rows or resend the order.
             if (AppConstants.STATUS_Y.equalsIgnoreCase(status)) {
                 hl7Failure = sendRadiologyOrderToPacs(radDt);
+                if (hl7Failure != null) {
+                    TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                    return ResponseUtils.createFailureResponse(null, new TypeReference<>() {},
+                            "HL7 integration failed; no HIMS data updated: " + hl7Failure, 502);
+                }
             }
+
+            radDt.setStudyStatus(status);
+            radOrderDtRepository.save(radDt);
 
             if (AppConstants.STATUS_Y.equalsIgnoreCase(status)
                     || AppConstants.VISIT_STATUS_CANCELLED.equalsIgnoreCase(status)) {
@@ -1172,7 +1178,7 @@ public class RadiologyServiceImpl implements RadiologyService {
                     id, radDt.getStudyStatus());
             if (hl7Failure != null) {
                 return ResponseUtils.createFailureResponse(
-                        null, new TypeReference<>() {}, "Radiology status updated, but HL7 send failed: " + hl7Failure, 502
+                        null, new TypeReference<>() {}, "HL7 integration failed: " + hl7Failure, 502
                 );
             }
             return ResponseUtils.createSuccessResponse("status change successfully", new TypeReference<>() {});
@@ -1192,26 +1198,23 @@ public class RadiologyServiceImpl implements RadiologyService {
         Patient patient = header.getPatient();
         String uhid = patient.getUhidNo();
         String accession = radDt.getOrderAccessionNo();
-        if ("Y".equalsIgnoreCase(radDt.getHl7MwlStatus())) {
-            log.info("HL7 already marked sent for radiology detail id={} accession={}", radDt.getId(), accession);
-            return null;
-        }
-        Optional<PacsHmisStudy> existingStudy = pacsHmisStudyRepository.findFirstByOrderNo(accession);
-        if (existingStudy.isPresent()) {
-            if (!uhid.equals(existingStudy.get().getUhid())) {
-                String reason = "Accession is already associated with a different patient in pacs_hmis_study";
-                markHl7Failure(radDt, reason);
-                return reason;
-            }
-            log.info("PACS order already recorded for uhid={} accession={}", uhid, accession);
-            radDt.setHl7MwlStatus("Y");
-            radDt.setHl7FailureReason(null);
-            radOrderDtRepository.save(radDt);
-            return null;
-        }
-
         Hl7OrderRequest request = buildPacsOrderRequest(radDt);
-
+        try {
+            PacsHmisStudy remote = dcm4cheeMwlCompletionService.findOrder(request);
+            if (remote != null) {
+                syncPacsStudy(remote);
+                radDt.setHl7MwlStatus("Y");
+                radDt.setHl7FailureReason(null);
+                return null;
+            }
+            if ("Y".equalsIgnoreCase(radDt.getHl7MwlStatus())
+                    || pacsHmisStudyRepository.existsByUhidAndOrderNo(uhid, accession)) {
+                return "Previously integrated order missing from PACS; reconciliation required";
+            }
+        } catch (Exception e) {
+            log.error("PACS lookup failed", e);
+            return "Cannot verify existing PACS order";
+        }
         Hl7OrderResponse sent;
         try {
             sent = dcm4cheeHl7Service.sendOrder(request);
@@ -1227,20 +1230,28 @@ public class RadiologyServiceImpl implements RadiologyService {
             return reason;
         }
 
-        PacsHmisStudy study = new PacsHmisStudy();
-        study.setOrderNo(accession);
-        study.setUhid(uhid);
-        study.setStudyInstanceUid(sent.getStudyInstanceUid());
-        study.setModality(request.getModality());
-        study.setStudyDescription(request.getProcedureName());
-        study.setStudyDatetime(LocalDateTime.now());
-        study.setStudyStatus("Scheduled");
-        study.setPacsSource("DCM4CHEE");
-        pacsHmisStudyRepository.save(study);
+        try {
+            PacsHmisStudy remote = dcm4cheeMwlCompletionService.findOrder(request);
+            if (remote == null) return "Acknowledged PACS order not visible yet; retry to reconcile";
+            syncPacsStudy(remote);
+        } catch (Exception e) {
+            log.error("PACS reconciliation failed", e);
+            return "Cannot reconcile PACS order";
+        }
         radDt.setHl7MwlStatus("Y");
         radDt.setHl7FailureReason(null);
         radOrderDtRepository.save(radDt);
         return null;
+    }
+
+    private void syncPacsStudy(PacsHmisStudy remote) {
+        List<PacsHmisStudy> existing = pacsHmisStudyRepository.findAllByUhidAndOrderNo(remote.getUhid(), remote.getOrderNo());
+        if (existing.size() > 1) throw new IllegalStateException("Duplicate local PACS studies");
+        if (!existing.isEmpty()) {
+            remote.setId(existing.get(0).getId());
+            remote.setCreatedAt(existing.get(0).getCreatedAt());
+        }
+        pacsHmisStudyRepository.save(remote);
     }
 
     private Hl7OrderRequest buildPacsOrderRequest(RadOrderDt radDt) {
