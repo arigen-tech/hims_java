@@ -6,4 +6,5 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface MasIpdInternalStatusRepository extends JpaRepository<MasIpdInternalStatus,Long> {
+    MasIpdInternalStatus findByStatusCode(String iot);
 }

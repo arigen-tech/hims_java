@@ -11,14 +11,12 @@ import org.mapstruct.MappingTarget;
 public interface OtSurgeryDetailMapper {
     @Mapping(target = "otSurgeryDetailId", ignore = true)
     @Mapping(target = "otSurgeryExecution", ignore = true)
-    @Mapping(target = "status", ignore = true)
     @Mapping(target = "lastChgBy", ignore = true)
     @Mapping(target = "lastChgDate", ignore = true)
     OtSurgeryDetail toEntity(OtSurgeryDetailRequest request);
 
     @Mapping(target = "otSurgeryDetailId", ignore = true)
     @Mapping(target = "otSurgeryExecution", ignore = true)
-    @Mapping(target = "status", ignore = true)
     @Mapping(target = "lastChgBy", ignore = true)
     @Mapping(target = "lastChgDate", ignore = true)
     void updateEntity(OtSurgeryDetailRequest request, @MappingTarget OtSurgeryDetail detail);
