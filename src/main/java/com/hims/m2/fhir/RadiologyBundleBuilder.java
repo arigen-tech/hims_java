@@ -1,9 +1,13 @@
 package com.hims.m2.fhir;
 
 import ca.uhn.fhir.context.FhirContext;
+import com.hims.m2.util.ClinicalReportPdfGenerator;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hl7.fhir.r4.model.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,8 +81,14 @@ public class RadiologyBundleBuilder {
             C_REPORT_DT = 6, C_INVESTIGATION = 7, C_DESC = 8, C_DOCTOR = 9, C_QUALIFICATION = 10,
             C_REG_NO = 11, C_GENDER = 12, C_ACCESSION = 13, C_DT_ID = 14, C_LOINC = 15;
 
+    private static final Logger log = LoggerFactory.getLogger(RadiologyBundleBuilder.class);
+
     @PersistenceContext
     private EntityManager em;
+
+    /** Generates the radiology report PDF of one investigation (rad_orderdt); attached to its DiagnosticReport. */
+    @Autowired
+    private ClinicalReportPdfGenerator pdfGenerator;
 
     /**
      * @param radOrderHdId rad_orderhd.rad_orderhd_id
@@ -132,7 +142,18 @@ public class RadiologyBundleBuilder {
                 }
             }
 
-            org.hl7.fhir.r4.model.DiagnosticReport r = report(row, patientRef, orgRef, docRef);
+            // PDF of this investigation's report, generated with its rad_orderdt_id;
+            // if it cannot be generated the report is still sent without it
+            byte[] reportPdf = null;
+            try {
+                byte[] pdf = pdfGenerator.radiologyReportPdf(Long.valueOf(String.valueOf(row[C_DT_ID])));
+                if (pdf != null && pdf.length > 0) reportPdf = pdf;
+            } catch (Exception e) {
+                log.warn("Radiology report PDF could not be generated for rad_orderdt {}; sending without it",
+                        row[C_DT_ID], e);
+            }
+
+            org.hl7.fhir.r4.model.DiagnosticReport r = report(row, patientRef, orgRef, docRef, reportPdf);
             Date issued = r.getIssued();
             if (issued != null && (latest == null || issued.after(latest))) latest = issued;
             reportRefs.add(add(bundle, r));
@@ -162,7 +183,7 @@ public class RadiologyBundleBuilder {
     // ---------------- DiagnosticReport ----------------
 
     private org.hl7.fhir.r4.model.DiagnosticReport report(
-            Object[] row, Reference patientRef, Reference orgRef, Reference docRef) {
+            Object[] row, Reference patientRef, Reference orgRef, Reference docRef, byte[] reportPdf) {
 
         org.hl7.fhir.r4.model.DiagnosticReport r = new org.hl7.fhir.r4.model.DiagnosticReport();
         r.getMeta().addProfile(PROFILE + "DiagnosticReportImaging");
@@ -196,6 +217,18 @@ public class RadiologyBundleBuilder {
         if (docRef != null) {
             r.addPerformer(docRef);
             r.addResultsInterpreter(docRef);
+        }
+
+        // the report PDF, sent along with the structured data (base64 in DiagnosticReport.presentedForm)
+        if (reportPdf != null) {
+            r.addPresentedForm(new Attachment()
+                    .setContentType("application/pdf")
+                    .setLanguage("en")
+                    .setData(reportPdf)
+                    .setSize(reportPdf.length)
+                    // .setTitle("Radiology Report")      // CHANGED 3: was a fixed title for every PDF
+                    .setTitle(name)                       // CHANGED 3: the investigation name, e.g. "USG Abdomen"
+                    .setCreation(r.getIssued()));
         }
 
         // the report is HTML (CKEditor); sent as readable plain text
