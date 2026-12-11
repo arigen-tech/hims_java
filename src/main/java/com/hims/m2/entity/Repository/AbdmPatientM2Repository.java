@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
 
@@ -445,5 +447,112 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
     PatientAbdmM2RecordCountProjection countPharmacyRecords(
             @Param("patientId") Long patientId
     );
+
+
+
+
+    @Query(
+            value = """
+            SELECT
+                p.patient_id AS "patientId",
+                ds.discharge_id AS "sourceId",
+                md.department_name AS "departmentName",
+                CAST(ds.discharge_date AS DATE) AS "orderDate",
+                CAST(v.visit_date AS DATE) AS "visitDate",
+                ds.abha_linked AS "abhaLinkedStatus",
+                CAST(ds.abha_linked_at AS DATE) AS "abhaLinkedDate",
+                'IP_DIS' AS "source"
+
+            FROM ip_discharge_summary ds
+
+            INNER JOIN inpatient ip
+                ON ip.inpatient_id = ds.inpatient_id
+
+            INNER JOIN patient p
+                ON p.patient_id = ip.patient
+
+            LEFT JOIN visit v
+                ON v.visit_id = ip.visit_id
+
+            LEFT JOIN mas_ward mw
+                ON mw.ward_id = ip.admitting_ward_id
+
+            LEFT JOIN mas_department md
+                ON md.department_id = mw.department_id
+
+            WHERE p.patient_id = :patientId
+
+              AND UPPER(ds.status) = 'S'
+
+              AND (
+                  :abhaLinkedStatus IS NULL
+                  OR :abhaLinkedStatus = ''
+                  OR UPPER(ds.abha_linked) = UPPER(:abhaLinkedStatus)
+              )
+
+            ORDER BY
+                ds.abha_linked ASC,
+                ds.discharge_date DESC,
+                ds.discharge_id DESC
+            """,
+
+            countQuery = """
+            SELECT COUNT(*)
+
+            FROM ip_discharge_summary ds
+
+            INNER JOIN inpatient ip
+                ON ip.inpatient_id = ds.inpatient_id
+
+            INNER JOIN patient p
+                ON p.patient_id = ip.patient
+
+            WHERE p.patient_id = :patientId
+
+              AND UPPER(ds.status) = 'S'
+
+              AND (
+                  :abhaLinkedStatus IS NULL
+                  OR :abhaLinkedStatus = ''
+                  OR UPPER(ds.abha_linked) = UPPER(:abhaLinkedStatus)
+              )
+            """,
+
+            nativeQuery = true
+    )
+    Page<PatientAbdmM2RecordProjection> getIPDischargePatientRecordsForAbdmM2(
+            @Param("patientId") Long patientId,
+            @Param("abhaLinkedStatus") String abhaLinkedStatus,
+            Pageable pageable
+    );
+
+
+    @Query(value = """
+    SELECT
+        COUNT(*) AS "totalRecords",
+
+        COUNT(*) FILTER (
+            WHERE UPPER(COALESCE(ds.abha_linked, '')) = 'Y'
+        ) AS "linkedCount",
+
+        COUNT(*) FILTER (
+            WHERE UPPER(COALESCE(ds.abha_linked, '')) = 'N'
+        ) AS "notLinkedCount"
+
+    FROM ip_discharge_summary ds
+
+    INNER JOIN inpatient ip
+        ON ip.inpatient_id = ds.inpatient_id
+
+    INNER JOIN patient p
+        ON p.patient_id = ip.patient
+
+    WHERE p.patient_id = :patientId
+      AND UPPER(ds.status) = 'S'
+    """, nativeQuery = true)
+    PatientAbdmM2RecordCountProjection countIPDischargeRecords(
+            @Param("patientId") Long patientId
+    );
+
 
 }

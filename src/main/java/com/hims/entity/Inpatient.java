@@ -165,8 +165,11 @@ public class Inpatient {
     @Column(name = "doctor_name")
     private String  doctorName;
 
+    @Column(name = "abha_linked", length = 1)
+    private String abhaLinked;
 
-
+    @Column(name = "abha_linked_at")
+    private LocalDateTime abhaLinkedAt;
 
 
 }
