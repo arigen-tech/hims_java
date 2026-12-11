@@ -63,8 +63,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             ) iba ON TRUE
             LEFT JOIN mas_ward ipw ON ipw.ward_id = ip.admitting_ward_id
             LEFT JOIN mas_bed ipb ON ipb.bed_id = ip.bed_id
-            WHERE UPPER(obs.status_code) = 'SCHEDULED'
-              AND ob.is_pac_required = 'Y'
+            WHERE ob.is_pac_required = 'Y'
               AND ob.is_pac_done = 'N'
               AND UPPER(COALESCE(ob.status, 'N')) = 'Y'
               AND ob.cancelled_date IS NULL
@@ -92,8 +91,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN patient p ON p.patient_id = obrh.patient_id
             LEFT JOIN inpatient ip ON ip.inpatient_id = obrh.admission_id
             LEFT JOIN users surg ON surg.user_id = obrh.primary_surgeon_id
-            WHERE UPPER(obs.status_code) = 'SCHEDULED'
-              AND ob.is_pac_required = 'Y'
+            WHERE ob.is_pac_required = 'Y'
               AND ob.is_pac_done = 'N'
               AND UPPER(COALESCE(ob.status, 'N')) = 'Y'
               AND ob.cancelled_date IS NULL
