@@ -15,7 +15,7 @@ public final class CareContextRef {
             "RADIO", "DiagnosticReport",
             "OP_PHAR", "Prescription",
             "IP_PHAR", "Prescription",
-            "IPD", "DischargeSummary");
+            "IP_DIS", "DischargeSummary");
 
     public static String of(String source, String sourceId) {
         if (source == null || sourceId == null) return null;
