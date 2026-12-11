@@ -1,9 +1,13 @@
 package com.hims.m2.fhir;
 
 import ca.uhn.fhir.context.FhirContext;
+import com.hims.m2.util.ClinicalReportPdfGenerator;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hl7.fhir.r4.model.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -105,8 +109,14 @@ public class OPDPrescriptionBundleBuilder {
             C_FREQ = 13, C_DAYS = 14, C_BATCH = 15, C_EXPIRY = 16, C_ISSUED_QTY = 17, C_DOSAGE = 18,
             C_DOSAGE_UNIT = 19, C_INSTRUCTION = 20, C_GENDER = 22, C_DT_ID = 23, C_FEQ = 24;
 
+    private static final Logger log = LoggerFactory.getLogger(OPDPrescriptionBundleBuilder.class);
+
     @PersistenceContext
     private EntityManager em;
+
+    /** Generates the OPD prescription issue slip PDF (one per prescription); attached to the bundle as a Binary. */
+    @Autowired
+    private ClinicalReportPdfGenerator pdfGenerator;
 
     /**
      * @param prescriptionHdId patient_prescription_hd.prescription_hd_id
@@ -153,9 +163,19 @@ public class OPDPrescriptionBundleBuilder {
                 ? add(bundle, organization(str(first[C_HOSPITAL])))
                 : null;
 
+        // prescription slip PDF: one per prescription (header based), linked from every medicine; if it cannot be generated the bundle is sent without it
+        Reference pdfRef = null;
+        try {
+            byte[] pdf = pdfGenerator.opdPrescriptionReportPdf(prescriptionHdId);
+            if (pdf != null && pdf.length > 0) pdfRef = add(bundle, binary(pdf));
+        } catch (Exception e) {
+            log.warn("Prescription PDF could not be generated for prescription {}; sending bundle without it",
+                    prescriptionHdId, e);
+        }
+
         List<Reference> medRefs = new ArrayList<>();
         for (Object[] row : byMedicine.values()) {
-            medRefs.add(add(bundle, medicationRequest(row, patientRef, docRef, when)));
+            medRefs.add(add(bundle, medicationRequest(row, patientRef, docRef, when, pdfRef)));
         }
 
         comp.getMeta().addProfile(PROFILE + "PrescriptionRecord");
@@ -174,6 +194,14 @@ public class OPDPrescriptionBundleBuilder {
         sec.setCode(new CodeableConcept().addCoding(new Coding(SNOMED, "440545006", "Prescription record")));
         medRefs.forEach(sec::addEntry);
 
+        // the PDF gets its own section so the PHR card reads "Prescription slip (PDF) - (Binary)"
+        if (pdfRef != null) {
+            Composition.SectionComponent pdfSec = comp.addSection();
+            pdfSec.setTitle("Prescription slip (PDF)");
+            pdfSec.setCode(new CodeableConcept().setText("Prescription slip (PDF)"));
+            pdfSec.addEntry(pdfRef);
+        }
+
         setNarrative(comp, "Prescription record" + (notBlank(str(first[C_RX_NO])) ? " " + str(first[C_RX_NO]) : "")
                 + ". Patient: " + orElse(str(first[C_PATIENT]), "") + ". Status: Final.");
 
@@ -182,7 +210,8 @@ public class OPDPrescriptionBundleBuilder {
 
     // ---------------- MedicationRequest ----------------
 
-    private MedicationRequest medicationRequest(Object[] row, Reference patientRef, Reference docRef, Date when) {
+    private MedicationRequest medicationRequest(Object[] row, Reference patientRef, Reference docRef, Date when,
+                                                Reference pdfRef) {
 
         MedicationRequest mr = new MedicationRequest();
         mr.getMeta().addProfile(PROFILE + "MedicationRequest");
@@ -191,6 +220,9 @@ public class OPDPrescriptionBundleBuilder {
         mr.setSubject(patientRef);
         mr.setAuthoredOn(when);
         mr.setRequester(docRef);
+
+        // every medicine points to the prescription slip PDF (one Binary in the bundle, not repeated)
+        if (pdfRef != null) mr.addSupportingInformation(pdfRef);
 
         if (notBlank(str(row[C_RX_NO]))) {
             mr.setGroupIdentifier(new Identifier()
@@ -297,6 +329,15 @@ public class OPDPrescriptionBundleBuilder {
         }
         setNarrative(r, "Patient: " + r.getNameFirstRep().getText());
         return r;
+    }
+
+    /** The prescription slip as a base64 PDF document inside the bundle. */
+    private Binary binary(byte[] pdf) {
+        Binary b = new Binary();
+        b.getMeta().addProfile(PROFILE + "Binary");
+        b.setContentType("application/pdf");
+        b.setData(pdf);
+        return b;
     }
 
     private Practitioner practitioner(String name) {

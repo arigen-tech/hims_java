@@ -2,10 +2,14 @@ package com.hims.m2.fhir;
 
 import ca.uhn.fhir.context.FhirContext;
 import com.hims.entity.*;
+import com.hims.m2.util.ClinicalReportPdfGenerator;      // CHANGED 5
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hl7.fhir.r4.model.*;
 import org.hl7.fhir.r4.model.Patient;
+import org.slf4j.Logger;                                 // CHANGED 5
+import org.slf4j.LoggerFactory;                          // CHANGED 5
+import org.springframework.beans.factory.annotation.Autowired;   // CHANGED 5
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,11 +50,18 @@ public class OpConsultationBundleBuilder {
     private static final String ICD_SPLIT =
             ",\\s*(?=[A-Z]\\d{2}(?:\\.\\w+)?\\s+-\\s)";
 
+    private static final Logger log =
+            LoggerFactory.getLogger(OpConsultationBundleBuilder.class);   // CHANGED 5
+
     @Value("${abdm.m2.hip-id:}")
     private String hipId;
 
     @PersistenceContext
     private EntityManager em;
+
+    /** Generates the OPD case sheet PDF of a visit; attached to the bundle as a DocumentReference. */
+    @Autowired
+    private ClinicalReportPdfGenerator pdfGenerator;                      // CHANGED 5
 
 
     // =========================================================
@@ -749,6 +760,47 @@ public class OpConsultationBundleBuilder {
         }
 
 
+        // =====================================================
+        // OPD CASE SHEET PDF                                   // CHANGED 5
+        // =====================================================
+
+        // The OPD case sheet of this visit, generated with the visit id. If it cannot be generated,
+        // the bundle is still sent without it.
+        byte[] caseSheetPdf = null;                              // CHANGED 5
+        try {                                                    // CHANGED 5
+            byte[] pdf = pdfGenerator.opdSlipPdf(Long.valueOf(String.valueOf(v.getId())));   // CHANGED 5
+            if (pdf != null && pdf.length > 0) {                 // CHANGED 5
+                caseSheetPdf = pdf;                              // CHANGED 5
+            }                                                    // CHANGED 5
+        } catch (Exception e) {                                  // CHANGED 5
+            log.warn("OPD case sheet PDF could not be generated for visit {}; sending bundle without it",
+                    v.getId(), e);                               // CHANGED 5
+        }                                                        // CHANGED 5
+
+        if (caseSheetPdf != null) {                              // CHANGED 5
+
+            Reference caseSheetRef = add(                        // CHANGED 5
+                    bundle,
+                    caseSheetDocument(
+                            caseSheetPdf,
+                            patientRef,
+                            docRef != null ? docRef : orgRef,
+                            when
+                    )
+            );
+
+            // IG section "DocumentReference": code 371530004, entries are DocumentReference resources
+            section(                                             // CHANGED 5
+                    comp,
+                    "371530004",
+                    "Clinical consultation report",
+                    "OPD case sheet",
+                    null,
+                    List.of(caseSheetRef)
+            );
+        }
+
+
         // Default section when no section is available
         if (comp.getSection().isEmpty()) {
 
@@ -1312,6 +1364,48 @@ public class OpConsultationBundleBuilder {
                 .setStatus(org.hl7.fhir.r4.model.Appointment.ParticipationStatus.ACCEPTED);
 
         return a;
+    }
+
+
+    /** The OPD case sheet PDF as a DocumentReference (section "Clinical consultation report"). */   // CHANGED 5
+    private org.hl7.fhir.r4.model.DocumentReference caseSheetDocument(                                  // CHANGED 5
+                                                                                                        byte[] pdf,
+                                                                                                        Reference patientRef,
+                                                                                                        Reference author,
+                                                                                                        Date when
+    ) {
+
+        org.hl7.fhir.r4.model.DocumentReference d = new org.hl7.fhir.r4.model.DocumentReference();
+
+        d.getMeta().addProfile(PROFILE + "DocumentReference");
+
+        d.setStatus(Enumerations.DocumentReferenceStatus.CURRENT);
+
+        d.setType(
+                new CodeableConcept()
+                        .addCoding(new Coding(SNOMED, "371530004", "Clinical consultation report"))
+                        .setText("OPD case sheet")
+        );
+
+        d.setSubject(patientRef);
+        d.setDate(when);
+        d.addAuthor(author);
+        d.setDescription("OPD case sheet");
+
+        // base64 PDF inside the bundle (the profile requires the content type and the inline data)
+        d.addContent().setAttachment(
+                new Attachment()
+                        .setContentType("application/pdf")
+                        .setLanguage("en")
+                        .setData(pdf)
+                        .setSize(pdf.length)
+                        .setTitle("OPD Case Sheet")
+                        .setCreation(when)
+        );
+
+        setNarrative(d, "OPD case sheet (PDF)");
+
+        return d;
     }
 
 
