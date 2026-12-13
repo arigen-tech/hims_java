@@ -128,6 +128,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
             execution.setSurgeryEndDatetime(request.getSurgeryEndDatetime());
         }
         if ("Y".equals(request.getStatus())) {
+            execution.setStatus("Y");
             execution.setExecutionStatus("COMPLETED");
         }
         execution.setLastChgBy(actor);
