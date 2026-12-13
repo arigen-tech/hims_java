@@ -16,14 +16,36 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
 
+    // Keep page and count eligibility rules identical.
+    String PAC_PENDING_FILTER = """
+            WHERE ob.is_pac_required = 'Y'
+              AND ob.is_pac_done = 'N'
+              AND UPPER(ob.status) = 'Y'
+              AND ob.cancelled_date IS NULL
+              AND ob.cancelled_by IS NULL
+              AND (NULLIF(TRIM(:patientType), '') IS NULL
+                   OR UPPER(:patientType) = 'ALL'
+                   OR UPPER(obrh.request_source) = UPPER(:patientType))
+              AND (NULLIF(TRIM(:search), '') IS NULL
+                   OR LOWER(COALESCE(p.uhid_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+                   OR LOWER(COALESCE(ip.admission_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(p.p_fn), ''), NULLIF(TRIM(p.p_mn), ''), NULLIF(TRIM(p.p_ln), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
+                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(surg.first_name), ''), NULLIF(TRIM(surg.middle_name), ''), NULLIF(TRIM(surg.last_name), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
+                   OR EXISTS (SELECT 1
+                              FROM ot_booking_request_dt search_dt
+                              LEFT JOIN mas_surgery search_s ON search_s.surgery_id = search_dt.surgery_id
+                              WHERE search_dt.ot_booking_request_id = obrh.ot_booking_request_id
+                                AND LOWER(COALESCE(search_s.surgery_name, '')) LIKE LOWER(CONCAT('%', :search, '%'))))
+            """;
+
     @Query(value = """
             SELECT ob.ot_booking_id AS otBookingId,
                    ob.booking_no AS bookingNo,
                    obrh.ot_booking_request_id AS otBookingRequestId,
                    p.patient_id AS patientId,
                    CONCAT_WS(' ', NULLIF(TRIM(p.p_fn), ''), NULLIF(TRIM(p.p_mn), ''), NULLIF(TRIM(p.p_ln), '')) AS patientName,
-                   CASE WHEN UPPER(COALESCE(obrh.request_source, '')) = 'IPD' THEN NULL ELSE p.uhid_no END AS uhidNo,
-                   CASE WHEN UPPER(COALESCE(obrh.request_source, '')) = 'IPD' THEN ip.admission_no ELSE NULL END AS ipNo,
+                   CASE WHEN UPPER(obrh.request_source) = 'IPD' THEN NULL ELSE p.uhid_no END AS uhidNo,
+                   CASE WHEN UPPER(obrh.request_source) = 'IPD' THEN ip.admission_no ELSE NULL END AS ipNo,
                    obrh.request_source AS patientType,
                    md.department_name AS departmentName,
                    CONCAT_WS(' ', NULLIF(TRIM(surg.first_name), ''), NULLIF(TRIM(surg.middle_name), ''), NULLIF(TRIM(surg.last_name), '')) AS primarySurgeonName,
@@ -32,21 +54,19 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    ob.scheduled_start_time AS scheduledStartTime,
                    ob.scheduled_end_time AS scheduledEndTime,
                    mot.ot_name AS otName,
-                   CASE WHEN UPPER(COALESCE(obrh.request_source, '')) = 'IPD' THEN COALESCE(iba.ward_name, ipw.ward_name) ELSE NULL END AS wardName,
-                   CASE WHEN UPPER(COALESCE(obrh.request_source, '')) = 'IPD' THEN COALESCE(iba.bed_number, ipb.bed_number) ELSE NULL END AS bedNumber,
+                   CASE WHEN UPPER(obrh.request_source) = 'IPD' THEN COALESCE(iba.ward_name, ipw.ward_name) ELSE NULL END AS wardName,
+                   CASE WHEN UPPER(obrh.request_source) = 'IPD' THEN COALESCE(iba.bed_number, ipb.bed_number) ELSE NULL END AS bedNumber,
                    (SELECT CAST(JSON_AGG(JSON_BUILD_OBJECT('surgeryId', surgery.surgery_id,
                                                            'surgeryName', surgery.surgery_name)
                                          ORDER BY surgery.surgery_name) AS text)
                     FROM (SELECT DISTINCT ms.surgery_id, ms.surgery_name
                           FROM ot_booking_request_dt dt
-                          LEFT JOIN mas_surgery ms ON ms.surgery_id = dt.surgery_id
-                          WHERE dt.ot_booking_request_id = obrh.ot_booking_request_id
-                            AND ms.surgery_id IS NOT NULL) surgery) AS surgeries
+                          JOIN mas_surgery ms ON ms.surgery_id = dt.surgery_id
+                          WHERE dt.ot_booking_request_id = obrh.ot_booking_request_id) surgery) AS surgeries
             FROM ot_booking ob
             JOIN mas_ot_booking_status obs ON obs.booking_status_id = ob.booking_status_id
             JOIN ot_booking_request_hd obrh ON obrh.ot_booking_request_id = ob.ot_booking_request_id
             JOIN patient p ON p.patient_id = obrh.patient_id
-            LEFT JOIN visit v ON v.visit_id = obrh.visit_id
             LEFT JOIN inpatient ip ON ip.inpatient_id = obrh.admission_id
             LEFT JOIN mas_department md ON md.department_id = obrh.department_id
             LEFT JOIN users surg ON surg.user_id = obrh.primary_surgeon_id
@@ -63,24 +83,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             ) iba ON TRUE
             LEFT JOIN mas_ward ipw ON ipw.ward_id = ip.admitting_ward_id
             LEFT JOIN mas_bed ipb ON ipb.bed_id = ip.bed_id
-            WHERE ob.is_pac_required = 'Y'
-              AND ob.is_pac_done = 'N'
-              AND UPPER(COALESCE(ob.status, 'N')) = 'Y'
-              AND ob.cancelled_date IS NULL
-              AND ob.cancelled_by IS NULL
-              AND (NULLIF(TRIM(:patientType), '') IS NULL
-                   OR UPPER(:patientType) = 'ALL'
-                   OR UPPER(obrh.request_source) = UPPER(:patientType))
-              AND (NULLIF(TRIM(:search), '') IS NULL
-                   OR LOWER(COALESCE(p.uhid_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(COALESCE(ip.admission_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(p.p_fn), ''), NULLIF(TRIM(p.p_mn), ''), NULLIF(TRIM(p.p_ln), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(surg.first_name), ''), NULLIF(TRIM(surg.middle_name), ''), NULLIF(TRIM(surg.last_name), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR EXISTS (SELECT 1
-                              FROM ot_booking_request_dt search_dt
-                              LEFT JOIN mas_surgery search_s ON search_s.surgery_id = search_dt.surgery_id
-                              WHERE search_dt.ot_booking_request_id = obrh.ot_booking_request_id
-                                AND LOWER(COALESCE(search_s.surgery_name, '')) LIKE LOWER(CONCAT('%', :search, '%'))))
+            """ + PAC_PENDING_FILTER + """
             ORDER BY ob.scheduled_date, ob.scheduled_start_time, ob.ot_booking_id
             """,
             countQuery = """
@@ -91,25 +94,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN patient p ON p.patient_id = obrh.patient_id
             LEFT JOIN inpatient ip ON ip.inpatient_id = obrh.admission_id
             LEFT JOIN users surg ON surg.user_id = obrh.primary_surgeon_id
-            WHERE ob.is_pac_required = 'Y'
-              AND ob.is_pac_done = 'N'
-              AND UPPER(COALESCE(ob.status, 'N')) = 'Y'
-              AND ob.cancelled_date IS NULL
-              AND ob.cancelled_by IS NULL
-              AND (NULLIF(TRIM(:patientType), '') IS NULL
-                   OR UPPER(:patientType) = 'ALL'
-                   OR UPPER(obrh.request_source) = UPPER(:patientType))
-              AND (NULLIF(TRIM(:search), '') IS NULL
-                   OR LOWER(COALESCE(p.uhid_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(COALESCE(ip.admission_no, '')) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(p.p_fn), ''), NULLIF(TRIM(p.p_mn), ''), NULLIF(TRIM(p.p_ln), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR LOWER(CONCAT_WS(' ', NULLIF(TRIM(surg.first_name), ''), NULLIF(TRIM(surg.middle_name), ''), NULLIF(TRIM(surg.last_name), ''))) LIKE LOWER(CONCAT('%', :search, '%'))
-                   OR EXISTS (SELECT 1
-                              FROM ot_booking_request_dt search_dt
-                              LEFT JOIN mas_surgery search_s ON search_s.surgery_id = search_dt.surgery_id
-                              WHERE search_dt.ot_booking_request_id = obrh.ot_booking_request_id
-                                AND LOWER(COALESCE(search_s.surgery_name, '')) LIKE LOWER(CONCAT('%', :search, '%'))))
-            """, nativeQuery = true)
+            """ + PAC_PENDING_FILTER, nativeQuery = true)
     Page<PacPendingProjection> findPacPendingList(@Param("search") String search,
                                                   @Param("patientType") String patientType,
                                                   Pageable pageable);
