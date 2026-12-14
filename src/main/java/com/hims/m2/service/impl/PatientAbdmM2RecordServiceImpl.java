@@ -20,6 +20,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 
 @Slf4j
 @Service
@@ -69,6 +71,11 @@ public class PatientAbdmM2RecordServiceImpl implements PatientAbdmM2RecordServic
                     AppConstants.FHIR_IP_OPD_PRESCRIPTION_DOCUMENT_TYPE)) {
 
                 counts = abdmPatientM2Repository.countPharmacyRecords(patientId);
+
+            } else if (hiType.equalsIgnoreCase(
+                    AppConstants.FHIR_IP_DISCHARGE_DOCUMENT_TYPE)) {
+
+                counts = abdmPatientM2Repository.countIPDischargeRecords(patientId);
 
             } else {
                 throw new SDDException(
@@ -172,6 +179,22 @@ public class PatientAbdmM2RecordServiceImpl implements PatientAbdmM2RecordServic
 
                     responsePage = prescriptionProjection.map(
                             projection -> abdmM2Mapper.mapToPrescriptionRecordResponse(projection, hiType)
+                    );
+                }else if (hiType.equalsIgnoreCase(AppConstants.FHIR_IP_DISCHARGE_DOCUMENT_TYPE)) {
+
+                    pageable = PageRequest.of(page, size);
+
+                    Page<PatientAbdmM2RecordProjection> ipDischargeProjection =
+                            abdmPatientM2Repository.getIPDischargePatientRecordsForAbdmM2(
+                                    patientId,
+                                    abhaLinkedStatus,
+                                    pageable
+                            );
+
+                    responsePage = ipDischargeProjection.map(
+                            projection -> abdmM2Mapper.mapToIPDischargeRecordResponse(
+                                    projection, hiType
+                            )
                     );
                 }
 

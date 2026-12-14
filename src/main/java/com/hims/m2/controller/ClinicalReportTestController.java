@@ -40,6 +40,11 @@ public class ClinicalReportTestController {
         return pdf("opd-slip-" + visitId, () -> reportPdfGenerator.opdSlipPdf(visitId));
     }
 
+    @GetMapping("/ip-discharge-summary/{inpatientId}")
+    public ResponseEntity<byte[]> ipDischargeSummary(@PathVariable Long inpatientId) {
+        return pdf("ip-discharge-summary-" + inpatientId, () -> reportPdfGenerator.ipDischargeSummaryPdf(inpatientId));
+    }
+
     // ---------------- helpers ----------------
 
     private ResponseEntity<byte[]> pdf(String name, Callable<byte[]> generator) {

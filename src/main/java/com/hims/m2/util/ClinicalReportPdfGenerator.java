@@ -53,6 +53,17 @@ public class ClinicalReportPdfGenerator {
                 ReportConstants.JASPER_BASE_PATH_OPD, ReportConstants.OPD_CASESHEET_JASPER, params, dataSource);
     }
 
+
+    // ---------------- IPD: Discharge summary ----------------
+    public byte[] ipDischargeSummaryPdf(Long inpatientId) throws Exception {
+        Map<String, Object> params = new HashMap<>();
+        params.put("inPatientId", inpatientId.intValue());
+        params.put("SUBREPORT_DIR", Objects.requireNonNull(getClass().getResource(ReportConstants.JASPER_BASE_PATH_IPD + ReportConstants.IPD_SUB_REPORT_DIR)).toString());
+        params.put("path", Objects.requireNonNull(getClass().getResource(ReportConstants.ASSET_LOGO)).toString());
+        return JasperReportUtil.generateAndViewPdfReport(
+                ReportConstants.JASPER_BASE_PATH_IPD,ReportConstants.DISCHARGE_SUMMARY_JASPER, params, dataSource);
+    }
+
     private Map<String, Object> baseParams() {
         Map<String, Object> params = new HashMap<>();
         params.put("path", resource(ReportConstants.ASSET_LOGO));

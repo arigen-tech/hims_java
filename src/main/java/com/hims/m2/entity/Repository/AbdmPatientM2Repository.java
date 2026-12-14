@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
 
@@ -201,152 +203,171 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
 
     @Query(
             value = """
-            SELECT *
-            FROM (
+        SELECT *
+        FROM (
 
-                -- ==========================================
-                -- OPD PHARMACY RECORDS
-                -- ==========================================
-                SELECT
-                    p.patient_id AS "patientId",
-                    pph.prescription_hd_id AS "sourceId",
-                    md.department_name AS "departmentName",
-                    CAST(pph.prescription_date AS DATE) AS "orderDate",
-                    CAST(v.visit_date AS DATE) AS "visitDate",
-                    pph.abha_linked AS "abhaLinkedStatus",
-                    CAST(pph.abha_linked_at AS DATE) AS "abhaLinkedDate",
-                    'OP_PHAR' AS "source"
+            -- ==========================================
+            -- OPD PHARMACY RECORDS
+            -- ==========================================
+            SELECT
+                p.patient_id AS "patientId",
+                pph.prescription_hd_id AS "sourceId",
+                md.department_name AS "departmentName",
+                CAST(pph.prescription_date AS DATE) AS "orderDate",
+                CAST(v.visit_date AS DATE) AS "visitDate",
+                pph.abha_linked AS "abhaLinkedStatus",
+                CAST(pph.abha_linked_at AS DATE) AS "abhaLinkedDate",
+                'OP_PHAR' AS "source"
 
-                FROM patient_prescription_hd pph
+            FROM patient_prescription_hd pph
 
-                INNER JOIN patient p
-                    ON p.patient_id = pph.patient_id
+            INNER JOIN patient p
+                ON p.patient_id = pph.patient_id
 
-                LEFT JOIN visit v
-                    ON v.visit_id = pph.visit_id
+            LEFT JOIN visit v
+                ON v.visit_id = pph.visit_id
 
-                LEFT JOIN mas_department md
-                    ON md.department_id = pph.department_id
+            LEFT JOIN mas_department md
+                ON md.department_id = pph.department_id
 
-                WHERE p.patient_id = :patientId
-                    AND UPPER(pph.status) = 'Y'
-                    AND (
-                        :abhaLinkedStatus IS NULL
-                        OR :abhaLinkedStatus = ''
-                        OR UPPER(pph.abha_linked) = UPPER(:abhaLinkedStatus)
-                    )
+            WHERE p.patient_id = :patientId
+                AND UPPER(pph.status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(pph.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
 
-                UNION ALL
+            UNION ALL
 
-                -- ==========================================
-                -- IPD PHARMACY RECORDS
-                -- ==========================================
-                SELECT
-                    p.patient_id AS "patientId",
-                    imp.prescription_id AS "sourceId",
-                    md.department_name AS "departmentName",
-                    CAST(imp.start_date AS DATE) AS "orderDate",
-                    CAST(v.visit_date AS DATE) AS "visitDate",
-                    imp.abha_linked AS "abhaLinkedStatus",
-                    imp.abha_linked_at AS "abhaLinkedDate",
-                    'IP_PHAR' AS "source"
+           
+-- ==========================================
+-- IPD PHARMACY RECORDS
+-- ==========================================
+SELECT DISTINCT
+    p.patient_id AS "patientId",
+    ip.inpatient_id AS "sourceId",
+    md.department_name AS "departmentName",
+    CAST(ip.admission_date AS DATE) AS "orderDate",
+    CAST(v.visit_date AS DATE) AS "visitDate",
+    ip.abha_linked AS "abhaLinkedStatus",
+    CAST(ip.abha_linked_at AS DATE) AS "abhaLinkedDate",
+    'IP_PHAR' AS "source"
 
-                FROM ip_medicine_prescription imp
+FROM inpatient ip
 
-                INNER JOIN inpatient ip
-                    ON ip.inpatient_id = imp.inpatient_id
+INNER JOIN patient p
+    ON p.patient_id = ip.patient
 
-                INNER JOIN patient p
-                    ON p.patient_id = ip.patient
+LEFT JOIN visit v
+    ON v.visit_id = ip.visit_id
 
-                LEFT JOIN visit v
-                    ON v.visit_id = ip.visit_id
+LEFT JOIN mas_ward mw
+    ON mw.ward_id = ip.admitting_ward_id
 
-                LEFT JOIN mas_ward mw
-                    ON mw.ward_id = imp.ward_id
+LEFT JOIN mas_department md
+    ON md.department_id = mw.department_id
 
-                LEFT JOIN mas_department md
-                    ON md.department_id = mw.department_id
+INNER JOIN mas_admission_status mas
+    ON mas.admission_status_id = ip.admission_status
 
-                WHERE p.patient_id = :patientId
+WHERE p.patient_id = :patientId
 
-                    -- Prescription must have an issue record
-                    AND EXISTS (
-                        SELECT 1
-                        FROM ip_medicine_issue imi
-                        WHERE imi.prescription_id = imp.prescription_id
-                    )
+    -- At least one prescription must have an issue record
+    AND EXISTS (
+        SELECT 1
+        FROM ip_medicine_prescription imp
+        INNER JOIN ip_medicine_issue imi
+            ON imi.prescription_id = imp.prescription_id
+        WHERE imp.inpatient_id = ip.inpatient_id
+    )
 
-                    -- IPD ABHA filtering
-                    AND (
-                        :abhaLinkedStatus IS NULL
-                        OR :abhaLinkedStatus = ''
-                        OR UPPER(imp.abha_linked) = UPPER(:abhaLinkedStatus)
-                    )
+    -- Only discharged admissions
+    AND mas.status_code IN (
+        'DISCHARGED_HOME',
+        'DISCHARGED_OTHER'
+    )
 
-            ) AS combined_records
+    -- IPD ABHA filtering
+    AND (
+        :abhaLinkedStatus IS NULL
+        OR :abhaLinkedStatus = ''
+        OR UPPER(ip.abha_linked) = UPPER(:abhaLinkedStatus)
+    )
 
-            ORDER BY
-                "abhaLinkedStatus" ASC NULLS LAST,
-                "orderDate" DESC,
-                "sourceId" DESC
-            """,
+        ) AS combined_records
+
+        ORDER BY
+            "abhaLinkedStatus" ASC NULLS LAST,
+            "orderDate" DESC,
+            "sourceId" DESC
+        """,
 
             countQuery = """
-            SELECT COUNT(*)
-            FROM (
+        SELECT COUNT(*)
+        FROM (
 
-                -- ==========================================
-                -- OPD PHARMACY COUNT
-                -- ==========================================
-                SELECT
-                    pph.prescription_hd_id
+            -- ==========================================
+            -- OPD PHARMACY COUNT
+            -- ==========================================
+            SELECT
+                pph.prescription_hd_id
 
-                FROM patient_prescription_hd pph
+            FROM patient_prescription_hd pph
 
-                INNER JOIN patient p
-                    ON p.patient_id = pph.patient_id
+            INNER JOIN patient p
+                ON p.patient_id = pph.patient_id
 
-                WHERE p.patient_id = :patientId
-                    AND UPPER(pph.status) = 'Y'
-                    AND (
-                        :abhaLinkedStatus IS NULL
-                        OR :abhaLinkedStatus = ''
-                        OR UPPER(pph.abha_linked) = UPPER(:abhaLinkedStatus)
-                    )
+            WHERE p.patient_id = :patientId
+                AND UPPER(pph.status) = 'Y'
+                AND (
+                    :abhaLinkedStatus IS NULL
+                    OR :abhaLinkedStatus = ''
+                    OR UPPER(pph.abha_linked) = UPPER(:abhaLinkedStatus)
+                )
 
-                UNION ALL
+            UNION ALL
 
-                -- ==========================================
-                -- IPD PHARMACY COUNT
-                -- ==========================================
-                SELECT
-                    imp.prescription_id
+           
+                 -- ==========================================
+                 -- IPD PHARMACY COUNT
+                 -- ==========================================
+                 SELECT
+                     ip.inpatient_id
+                 
+                 FROM inpatient ip
+                 
+                 INNER JOIN patient p
+                     ON p.patient_id = ip.patient
+                 
+                 INNER JOIN mas_admission_status mas
+                     ON mas.admission_status_id = ip.admission_status
+                 
+                 WHERE p.patient_id = :patientId
+                 
+                     AND EXISTS (
+                         SELECT 1
+                         FROM ip_medicine_prescription imp
+                         INNER JOIN ip_medicine_issue imi
+                             ON imi.prescription_id = imp.prescription_id
+                         WHERE imp.inpatient_id = ip.inpatient_id
+                     )
+                 
+                     AND mas.status_code IN (
+                         'DISCHARGED_HOME',
+                         'DISCHARGED_OTHER'
+                     )
+                     
+                 
+                     AND (
+                         :abhaLinkedStatus IS NULL
+                         OR :abhaLinkedStatus = ''
+                         OR UPPER(ip.abha_linked) = UPPER(:abhaLinkedStatus)
+                     )
+                 
 
-                FROM ip_medicine_prescription imp
-
-                INNER JOIN inpatient ip
-                    ON ip.inpatient_id = imp.inpatient_id
-
-                INNER JOIN patient p
-                    ON p.patient_id = ip.patient
-
-                WHERE p.patient_id = :patientId
-
-                    AND EXISTS (
-                        SELECT 1
-                        FROM ip_medicine_issue imi
-                        WHERE imi.prescription_id = imp.prescription_id
-                    )
-
-                    AND (
-                        :abhaLinkedStatus IS NULL
-                        OR :abhaLinkedStatus = ''
-                        OR UPPER(imp.abha_linked) = UPPER(:abhaLinkedStatus)
-                    )
-
-            ) AS combined_count
-            """,
+        ) AS combined_count
+        """,
 
             nativeQuery = true
     )
@@ -355,6 +376,7 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
             @Param("abhaLinkedStatus") String abhaLinkedStatus,
             Pageable pageable
     );
+
 
     @Query(value = """
     SELECT
@@ -407,6 +429,7 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
             @Param("patientId") Long patientId
     );
 
+
     @Query(value = """
     SELECT
         COUNT(*) AS "totalRecords",
@@ -418,7 +441,8 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
         ) AS "notLinkedCount"
     FROM (
         -- OPD PHARMACY
-        SELECT pph.abha_linked
+        SELECT
+            pph.abha_linked
         FROM patient_prescription_hd pph
         INNER JOIN patient p
             ON p.patient_id = pph.patient_id
@@ -428,22 +452,144 @@ public interface AbdmPatientM2Repository extends JpaRepository<Patient, Long> {
         UNION ALL
 
         -- IPD PHARMACY
-        SELECT imp.abha_linked
-        FROM ip_medicine_prescription imp
-        INNER JOIN inpatient ip
-            ON ip.inpatient_id = imp.inpatient_id
+        SELECT
+            ip.abha_linked
+        FROM inpatient ip
         INNER JOIN patient p
             ON p.patient_id = ip.patient
+
+        INNER JOIN mas_admission_status mas
+            ON mas.admission_status_id = ip.admission_status
+
         WHERE p.patient_id = :patientId
+
+          -- Only discharged admissions
+          AND mas.status_code IN (
+              'DISCHARGED_HOME',
+              'DISCHARGED_OTHER'
+          )
+
+          -- At least one prescription must have an issue record
           AND EXISTS (
               SELECT 1
-              FROM ip_medicine_issue imi
-              WHERE imi.prescription_id = imp.prescription_id
+              FROM ip_medicine_prescription imp
+              INNER JOIN ip_medicine_issue imi
+                  ON imi.prescription_id = imp.prescription_id
+              WHERE imp.inpatient_id = ip.inpatient_id
           )
+
     ) records
     """, nativeQuery = true)
     PatientAbdmM2RecordCountProjection countPharmacyRecords(
             @Param("patientId") Long patientId
     );
+
+
+
+
+
+    @Query(
+            value = """
+            SELECT
+                p.patient_id AS "patientId",
+                ds.discharge_id AS "sourceId",
+                md.department_name AS "departmentName",
+                CAST(ds.discharge_date AS DATE) AS "orderDate",
+                CAST(v.visit_date AS DATE) AS "visitDate",
+                ds.abha_linked AS "abhaLinkedStatus",
+                CAST(ds.abha_linked_at AS DATE) AS "abhaLinkedDate",
+                'IP_DIS' AS "source"
+
+            FROM ip_discharge_summary ds
+
+            INNER JOIN inpatient ip
+                ON ip.inpatient_id = ds.inpatient_id
+
+            INNER JOIN patient p
+                ON p.patient_id = ip.patient
+
+            LEFT JOIN visit v
+                ON v.visit_id = ip.visit_id
+
+            LEFT JOIN mas_ward mw
+                ON mw.ward_id = ip.admitting_ward_id
+
+            LEFT JOIN mas_department md
+                ON md.department_id = mw.department_id
+
+            WHERE p.patient_id = :patientId
+
+              AND UPPER(ds.status) = 'S'
+
+              AND (
+                  :abhaLinkedStatus IS NULL
+                  OR :abhaLinkedStatus = ''
+                  OR UPPER(ds.abha_linked) = UPPER(:abhaLinkedStatus)
+              )
+
+            ORDER BY
+                ds.abha_linked ASC,
+                ds.discharge_date DESC,
+                ds.discharge_id DESC
+            """,
+
+            countQuery = """
+            SELECT COUNT(*)
+
+            FROM ip_discharge_summary ds
+
+            INNER JOIN inpatient ip
+                ON ip.inpatient_id = ds.inpatient_id
+
+            INNER JOIN patient p
+                ON p.patient_id = ip.patient
+
+            WHERE p.patient_id = :patientId
+
+              AND UPPER(ds.status) = 'S'
+
+              AND (
+                  :abhaLinkedStatus IS NULL
+                  OR :abhaLinkedStatus = ''
+                  OR UPPER(ds.abha_linked) = UPPER(:abhaLinkedStatus)
+              )
+            """,
+
+            nativeQuery = true
+    )
+    Page<PatientAbdmM2RecordProjection> getIPDischargePatientRecordsForAbdmM2(
+            @Param("patientId") Long patientId,
+            @Param("abhaLinkedStatus") String abhaLinkedStatus,
+            Pageable pageable
+    );
+
+
+    @Query(value = """
+    SELECT
+        COUNT(*) AS "totalRecords",
+
+        COUNT(*) FILTER (
+            WHERE UPPER(COALESCE(ds.abha_linked, '')) = 'Y'
+        ) AS "linkedCount",
+
+        COUNT(*) FILTER (
+            WHERE UPPER(COALESCE(ds.abha_linked, '')) = 'N'
+        ) AS "notLinkedCount"
+
+    FROM ip_discharge_summary ds
+
+    INNER JOIN inpatient ip
+        ON ip.inpatient_id = ds.inpatient_id
+
+    INNER JOIN patient p
+        ON p.patient_id = ip.patient
+
+    WHERE p.patient_id = :patientId
+      AND UPPER(ds.status) = 'S'
+    """, nativeQuery = true)
+    PatientAbdmM2RecordCountProjection countIPDischargeRecords(
+            @Param("patientId") Long patientId
+    );
+
 
 }

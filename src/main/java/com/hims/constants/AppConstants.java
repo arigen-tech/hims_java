@@ -270,4 +270,8 @@ public class AppConstants {
     public static final String FHIR_OPD_DOCUMENT_TYPE = "OPConsultation";
 
     public static  final String FHIR_IP_OPD_PRESCRIPTION_DOCUMENT_TYPE = "Prescription";
+    public static final String FHIR_IP_DISCHARGE_DOCUMENT_TYPE = "DischargeSummary";
+
+    public static final String IP_DISCHARGE_HOME_STATUS_CODE = "DISCHARGED_HOME";
+    public static final String IP_DISCHARGE_OTHER_STATUS_CODE = "DISCHARGED_OTHER";
 }

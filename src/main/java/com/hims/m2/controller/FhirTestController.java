@@ -1,9 +1,6 @@
 package com.hims.m2.controller;
 
-import com.hims.m2.fhir.DiagnosticReportBundleBuilder;
-import com.hims.m2.fhir.OPDPrescriptionBundleBuilder;
-import com.hims.m2.fhir.OpConsultationBundleBuilder;
-import com.hims.m2.fhir.RadiologyBundleBuilder;
+import com.hims.m2.fhir.*;
 import com.hims.m2.service.VisitHiTypeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -23,7 +20,12 @@ public class FhirTestController {
 
     private final OPDPrescriptionBundleBuilder opdPrescriptionBundleBuilder;
 
+    private final IPDPrescriptionsBundleBuilder ipdPrescriptionBundleBuilder;
+
+
     private final RadiologyBundleBuilder radiologyBundleBuilder;
+
+    private final IPDischargeSummaryBundleBuilder ipDischargeSummaryBundleBuilder;
 
     private final VisitHiTypeService types;
 
@@ -44,10 +46,22 @@ public class FhirTestController {
         return json == null ? "{\"message\":\"no verified OPD Prescriptions \"}" : json;
     }
 
+    @GetMapping(value = "/api/v1/abdm/m2/test/ipd-prescription-bundle/{inpatientId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String ipdPrescriptionBundle(@PathVariable Long inpatientId) {
+        String json = ipdPrescriptionBundleBuilder.buildJson(inpatientId);
+        return json == null ? "{\"message\":\"no verified IPD Prescriptions \"}" : json;
+    }
+
     @GetMapping(value = "/api/v1/abdm/m2/test/radiology-bundle/{radOrderHdId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public String radiologyBundle(@PathVariable Long radOrderHdId) {
         String json = radiologyBundleBuilder.buildJson(radOrderHdId);
         return json == null ? "{\"message\":\"no verified Radiology reports \"}" : json;
+    }
+
+    @GetMapping(value = "/api/v1/abdm/m2/test/ip-discharge-bundle/{inpatientId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String ipDischargeSummaryBundle(@PathVariable Long inpatientId) {
+        String json = ipDischargeSummaryBundleBuilder.buildJson(inpatientId);
+        return json == null ? "{\"message\":\"no verified IP Discharge summary report \"}" : json;
     }
 
     @GetMapping("/api/v1/abdm/m2/test/types/{visitId}")

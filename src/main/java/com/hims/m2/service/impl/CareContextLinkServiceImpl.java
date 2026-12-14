@@ -830,7 +830,7 @@ public class CareContextLinkServiceImpl implements CareContextLinkService {
             if (c.getHipId() != null && !c.getHipId().equals(hipId))
                 throw new IllegalStateException("Consent belongs to another facility");
             if (!coversType(c, "OPConsultation") && !coversType(c, "DiagnosticReport")
-                    && !coversType(c, "Prescription"))
+                    && !coversType(c, "Prescription") && !coversType(c, "DischargeSummary"))
                 throw new IllegalStateException("Consent covers no record type we can send");
             if (careContextRefs(c).isEmpty()) throw new IllegalStateException("Consent has no care contexts");
 

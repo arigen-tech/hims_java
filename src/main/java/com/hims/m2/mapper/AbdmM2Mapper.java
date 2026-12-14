@@ -73,4 +73,20 @@ public class AbdmM2Mapper {
         response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
         return response;
     }
+
+    public PatientAbdmM2RecordResponse mapToIPDischargeRecordResponse(PatientAbdmM2RecordProjection projection, String hiType) {
+
+        PatientAbdmM2RecordResponse response=new PatientAbdmM2RecordResponse();
+        response.setPatientId(projection.getPatientId());
+        response.setSourceId(projection.getSourceId());
+        response.setDocumentType(hiType);
+        response.setSource(projection.getSource());
+        response.setDepartmentName(projection.getDepartmentName());
+        response.setOrderDate(projection.getOrderDate());
+        response.setVisitDate(projection.getVisitDate());
+        response.setReferenceNo(response.getSource()+"-"+projection.getSourceId());
+        response.setAbhaLinkedDate(projection.getAbhaLinkedDate());
+        response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
+        return response;
+    }
 }
