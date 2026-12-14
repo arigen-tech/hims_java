@@ -77,7 +77,8 @@ public class OPDPrescriptionBundleBuilder {
                 sim.issued_by,
                 mg.gender_code,
                 ppd.prescription_dt_id,
-                mf.feq
+                mf.feq,
+                p.p_dob AS patient_dob
             FROM patient_prescription_hd pph
             INNER JOIN patient_prescription_dt ppd
                 ON ppd.prescription_hd_id = pph.prescription_hd_id
@@ -102,12 +103,14 @@ public class OPDPrescriptionBundleBuilder {
               AND LOWER(pph.status) = 'y'
             ORDER BY ppd.prescription_dt_id, sim.store_issue_m_id
             """;
+    // CHANGED 9: the query above now also returns p.p_dob (last column)
 
     // column positions in SLIP_SQL
     private static final int C_ISSUE_NO = 1, C_ISSUE_DATE = 2, C_RX_NO = 3, C_RX_DATE = 4, C_HOSPITAL = 5,
             C_PATIENT = 6, C_UHID = 7, C_MOBILE = 9, C_DOCTOR = 10, C_DEPT = 11, C_MEDICINE = 12,
             C_FREQ = 13, C_DAYS = 14, C_BATCH = 15, C_EXPIRY = 16, C_ISSUED_QTY = 17, C_DOSAGE = 18,
-            C_DOSAGE_UNIT = 19, C_INSTRUCTION = 20, C_GENDER = 22, C_DT_ID = 23, C_FEQ = 24;
+            C_DOSAGE_UNIT = 19, C_INSTRUCTION = 20, C_GENDER = 22, C_DT_ID = 23, C_FEQ = 24,
+            C_DOB = 25;                                                           // CHANGED 9
 
     private static final Logger log = LoggerFactory.getLogger(OPDPrescriptionBundleBuilder.class);
 
@@ -162,6 +165,7 @@ public class OPDPrescriptionBundleBuilder {
         Reference orgRef = notBlank(str(first[C_HOSPITAL]))
                 ? add(bundle, organization(str(first[C_HOSPITAL])))
                 : null;
+        Reference encRef = add(bundle, encounter(patientRef, when));              // CHANGED 9
 
         // prescription slip PDF: one per prescription (header based), linked from every medicine; if it cannot be generated the bundle is sent without it
         Reference pdfRef = null;
@@ -186,6 +190,7 @@ public class OPDPrescriptionBundleBuilder {
         comp.setTitle("Prescription record");
         comp.setDate(when);
         comp.setSubject(patientRef);
+        comp.setEncounter(encRef);                                                // CHANGED 9
         comp.addAuthor(docRef);
         if (orgRef != null) comp.setCustodian(orgRef);
 
@@ -324,6 +329,8 @@ public class OPDPrescriptionBundleBuilder {
                 : "F".equalsIgnoreCase(g) ? Enumerations.AdministrativeGender.FEMALE
                 : g == null ? Enumerations.AdministrativeGender.UNKNOWN
                 : Enumerations.AdministrativeGender.OTHER);
+        Date dob = toDate(row[C_DOB]);                                            // CHANGED 9
+        if (dob != null) r.setBirthDate(dob);                                     // CHANGED 9
         if (notBlank(str(row[C_MOBILE]))) {
             r.addTelecom().setSystem(ContactPoint.ContactPointSystem.PHONE).setValue(str(row[C_MOBILE]));
         }
@@ -356,6 +363,23 @@ public class OPDPrescriptionBundleBuilder {
         return r;
     }
 
+    /**
+     * Outpatient encounter. PHR apps show its class display under the hospital name.   // CHANGED 9
+     * The standard display of the AMB code is "ambulatory"; "OPD" is used here so the header reads OPD
+     * (the public FHIR validator reports that display as a mismatch).
+     */
+    private Encounter encounter(Reference patientRef, Date when) {               // CHANGED 9
+        Encounter e = new Encounter();
+        e.getMeta().addProfile(PROFILE + "Encounter");
+        e.setStatus(Encounter.EncounterStatus.FINISHED);
+        e.setClass_(new Coding("http://terminology.hl7.org/CodeSystem/v3-ActCode", "AMB", "OPD"));
+        // standard display: new Coding("http://terminology.hl7.org/CodeSystem/v3-ActCode", "AMB", "ambulatory")
+        e.setSubject(patientRef);
+        e.getPeriod().setStart(when);
+        setNarrative(e, "Outpatient prescription");
+        return e;
+    }
+
     // ---------------- helpers ----------------
 
     private Reference add(Bundle bundle, Resource resource) {
@@ -383,6 +407,16 @@ public class OPDPrescriptionBundleBuilder {
             } catch (Exception ignored) { /* use now */ }
         }
         return new Date();
+    }
+
+    /** Date / Timestamp / LocalDate / LocalDateTime -> Date; null when empty (used for patient.p_dob). */   // CHANGED 9
+    private Date toDate(Object o) {                                               // CHANGED 9
+        if (o == null) return null;
+        if (o instanceof Date d) return new Date(d.getTime());                   // java.util.Date, java.sql.Date, java.sql.Timestamp
+        if (o instanceof java.time.LocalDate t)
+            return Date.from(t.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        if (o instanceof LocalDateTime t) return Date.from(t.atZone(ZoneId.systemDefault()).toInstant());
+        return null;
     }
 
     /**

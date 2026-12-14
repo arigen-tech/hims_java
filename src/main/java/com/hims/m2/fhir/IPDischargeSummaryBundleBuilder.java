@@ -45,7 +45,8 @@ public class IPDischargeSummaryBundleBuilder {
 
     /**
      * Your discharge summary query. Changes: $P{inPatientId} -> :inPatientId, ::TEXT -> CAST(... AS TEXT),
-     * E'\n' written as E'\\n' for the Java text block, and gender_code added as the last column.
+     * E'\n' written as E'\\n' for the Java text block, gender_code, patient date of birth and hospital name added as the last columns,
+     * and the summary is found by discharge_id (one row).
      */
     private static final String DISCHARGE_SQL = """
             SELECT
@@ -87,7 +88,9 @@ public class IPDischargeSummaryBundleBuilder {
                 ds.discharged_to,
                 ds.referred_hospital_name,
                 mdr.reason_name AS discharge_reason,
-                mg.gender_code
+                mg.gender_code,
+                p.p_dob AS patient_dob,
+                mh.hospital_name
             FROM ip_discharge_summary ds
             INNER JOIN inpatient ip ON ip.inpatient_id = ds.inpatient_id
             LEFT JOIN patient p ON p.patient_id = ip.patient
@@ -96,9 +99,8 @@ public class IPDischargeSummaryBundleBuilder {
             LEFT JOIN mas_discharge_reason mdr ON mdr.discharge_reason_id = ds.discharge_reason_id
             LEFT JOIN mas_ward mw ON mw.ward_id = ip.admitting_ward_id
             LEFT JOIN mas_bed mb ON mb.bed_id = ip.bed_id
-            WHERE ds.inpatient_id = :inPatientId
-            ORDER BY ds.discharge_date DESC
-            LIMIT 1
+            LEFT JOIN mas_hospital mh ON mh.hospital_id = p.p_hospital_id
+            WHERE ds.discharge_id = :dischargeId
             """;
 
     /** The "Medication on Discharge" subreport query (ip_discharge_medication). */
@@ -116,11 +118,12 @@ public class IPDischargeSummaryBundleBuilder {
             """;
 
     // column positions in DISCHARGE_SQL
-    private static final int C_IP_NO = 2, C_PATIENT = 3, C_UHID = 4, C_ADMIT = 6, C_DISCHARGE = 7,
+    private static final int C_INPATIENT_ID = 1, C_IP_NO = 2, C_PATIENT = 3, C_UHID = 4, C_ADMIT = 6, C_DISCHARGE = 7,
             C_CONSULTANT = 8, C_WARD_BED = 9, C_DIAGNOSIS = 10, C_COMPLAINTS = 11, C_HPI = 12, C_PAST = 13,
             C_EXAM = 14, C_PROCEDURE = 15, C_COURSE = 16, C_CONDITION = 17, C_MEDS = 18, C_ADVICE = 19,
             C_FOLLOW_UP = 20, C_INVESTIGATION = 21, C_TREATMENT = 22, C_DISCHARGED_TO = 23,
-            C_REFERRED = 24, C_REASON = 25, C_GENDER = 26;
+            C_REFERRED = 24, C_REASON = 25, C_GENDER = 26,
+            C_DOB = 27, C_HOSPITAL = 28;
 
     @PersistenceContext
     private EntityManager em;
@@ -130,18 +133,21 @@ public class IPDischargeSummaryBundleBuilder {
     private ClinicalReportPdfGenerator pdfGenerator;
 
     /**
-     * @param inpatientId inpatient.inpatient_id
-     * @return the bundle as JSON, or null when the inpatient has no discharge summary.
+     * @param dischargeId ip_discharge_summary.discharge_id
+     * @return the bundle as JSON, or null when the discharge summary does not exist.
      */
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
-    public String buildJson(Long inpatientId) {
+    public String buildJson(Long dischargeId) {
 
         List<Object[]> rows = em.createNativeQuery(DISCHARGE_SQL)
-                .setParameter("inPatientId", inpatientId)
+                .setParameter("dischargeId", dischargeId)
                 .getResultList();
         if (rows.isEmpty()) return null;
         Object[] r = rows.get(0);
+
+        // the medicines and the PDF belong to the inpatient of this discharge summary
+        Long inpatientId = ((Number) r[C_INPATIENT_ID]).longValue();
 
         Date admitted = toDate(r[C_ADMIT]);
         Date discharged = toDate(r[C_DISCHARGE]);
@@ -154,13 +160,16 @@ public class IPDischargeSummaryBundleBuilder {
         bundle.getMeta().setLastUpdated(new Date());
         bundle.setType(Bundle.BundleType.DOCUMENT);
         bundle.setTimestamp(new Date());
-        bundle.getIdentifier().setSystem("https://hims.local/bundle").setValue("IPD-" + inpatientId);
+        bundle.getIdentifier().setSystem("https://hims.local/bundle").setValue("IPD-" + dischargeId);
 
         Composition comp = new Composition();                 // must be the first entry
         add(bundle, comp);
 
         Reference patientRef = add(bundle, patient(r));
         Reference docRef = add(bundle, practitioner(text(r[C_CONSULTANT])));
+        Reference orgRef = has(r[C_HOSPITAL])
+                ? add(bundle, organization(text(r[C_HOSPITAL])))
+                : null;
         Reference encRef = add(bundle, encounter(r, patientRef, admitted, discharged));
 
         comp.getMeta().addProfile(PROFILE + "DischargeSummaryRecord");
@@ -173,6 +182,7 @@ public class IPDischargeSummaryBundleBuilder {
         comp.setSubject(patientRef);
         comp.setEncounter(encRef);
         comp.addAuthor(docRef);
+        if (orgRef != null) comp.setCustodian(orgRef);
 
         // ---- sections, in the order of the printed report ----
 
@@ -497,6 +507,8 @@ public class IPDischargeSummaryBundleBuilder {
                 : "F".equalsIgnoreCase(g) ? Enumerations.AdministrativeGender.FEMALE
                 : g == null ? Enumerations.AdministrativeGender.UNKNOWN
                 : Enumerations.AdministrativeGender.OTHER);
+        Date dob = toDate(r[C_DOB]);
+        if (dob != null) p.setBirthDate(dob);
         setNarrative(p, "Patient: " + p.getNameFirstRep().getText());
         return p;
     }
@@ -507,6 +519,15 @@ public class IPDischargeSummaryBundleBuilder {
         p.addName().setText(orElse(name, "Consultant"));
         setNarrative(p, "Practitioner: " + p.getNameFirstRep().getText());
         return p;
+    }
+
+    /** The hospital (shown as the clinic name in PHR apps); set as the Composition custodian. */
+    private Organization organization(String name) {
+        Organization o = new Organization();
+        o.getMeta().addProfile(PROFILE + "Organization");
+        o.setName(name);
+        setNarrative(o, "Organization: " + name);
+        return o;
     }
 
     private Encounter encounter(Object[] r, Reference patientRef, Date admitted, Date discharged) {
@@ -557,10 +578,12 @@ public class IPDischargeSummaryBundleBuilder {
     /** Timestamp / LocalDateTime / Instant / OffsetDateTime / Date -> Date; null when empty. */
     private Date toDate(Object o) {
         if (o == null) return null;
-        if (o instanceof Date d) return new Date(d.getTime());               // java.util.Date and java.sql.Timestamp
+        if (o instanceof Date d) return new Date(d.getTime());               // java.util.Date, java.sql.Date and java.sql.Timestamp
         if (o instanceof LocalDateTime t) return Date.from(t.atZone(ZoneId.systemDefault()).toInstant());
         if (o instanceof OffsetDateTime t) return Date.from(t.toInstant());
         if (o instanceof java.time.Instant t) return Date.from(t);
+        if (o instanceof java.time.LocalDate t)                              // date-only columns such as p_dob
+            return Date.from(t.atStartOfDay(ZoneId.systemDefault()).toInstant());
         return null;
     }
 

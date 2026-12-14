@@ -20,6 +20,9 @@ public class FhirTestController {
 
     private final OPDPrescriptionBundleBuilder opdPrescriptionBundleBuilder;
 
+    private final IPDPrescriptionsBundleBuilder ipdPrescriptionBundleBuilder;
+
+
     private final RadiologyBundleBuilder radiologyBundleBuilder;
 
     private final IPDischargeSummaryBundleBuilder ipDischargeSummaryBundleBuilder;
@@ -41,6 +44,12 @@ public class FhirTestController {
     public String opdPrescriptionBundle(@PathVariable Long prescriptionHdId) {
         String json = opdPrescriptionBundleBuilder.buildJson(prescriptionHdId);
         return json == null ? "{\"message\":\"no verified OPD Prescriptions \"}" : json;
+    }
+
+    @GetMapping(value = "/api/v1/abdm/m2/test/ipd-prescription-bundle/{inpatientId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public String ipdPrescriptionBundle(@PathVariable Long inpatientId) {
+        String json = ipdPrescriptionBundleBuilder.buildJson(inpatientId);
+        return json == null ? "{\"message\":\"no verified IPD Prescriptions \"}" : json;
     }
 
     @GetMapping(value = "/api/v1/abdm/m2/test/radiology-bundle/{radOrderHdId}", produces = MediaType.APPLICATION_JSON_VALUE)
