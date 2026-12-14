@@ -61,9 +61,9 @@ public class IPDischargeSummarySource extends AbstractSource {
     }
 
     public String buildBundleJson(Long id, Instant from, Instant to) {
-        Long inpatientId = firstId("select d.inpatient.inpatientId from IpDischargeSummary d "
-                + "where d.dischargeId = :id", id);
-        if (inpatientId == null) throw new IllegalStateException("Discharge summary " + id + " not found");
-        return builder.buildJson(inpatientId);
+//        Long inpatientId = firstId("select d.inpatient.inpatientId from IpDischargeSummary d "
+//                + "where d.dischargeId = :id", id);
+//        if (inpatientId == null) throw new IllegalStateException("Discharge summary " + id + " not found");
+        return builder.buildJson(id);
     }
 }
