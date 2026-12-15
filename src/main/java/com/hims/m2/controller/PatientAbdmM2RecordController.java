@@ -47,5 +47,12 @@ public class PatientAbdmM2RecordController {
         );
     }
 
+    @GetMapping("/abdm-hie-details")
+    public ResponseEntity<?> getAbdmHieDetails(
+            @RequestParam String source,
+            @RequestParam Long sourceId) {
+        return ResponseEntity.ok(patientAbdmM2RecordService.getAbdmHieDetails(source, sourceId));
+    }
+
 
 }
