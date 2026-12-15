@@ -1,7 +1,9 @@
 package com.hims.m2.mapper;
 
 import com.hims.m2.entity.MasFhirHiType;
+import com.hims.m2.projection.AbdmHieProjection;
 import com.hims.m2.projection.PatientAbdmM2RecordProjection;
+import com.hims.m2.response.AbdmHieResponse;
 import com.hims.m2.response.MasFhirHiTypeResponse;
 import com.hims.m2.response.PatientAbdmM2RecordResponse;
 import lombok.RequiredArgsConstructor;
@@ -87,6 +89,21 @@ public class AbdmM2Mapper {
         response.setReferenceNo(response.getSource()+"-"+projection.getSourceId());
         response.setAbhaLinkedDate(projection.getAbhaLinkedDate());
         response.setAbhaLinkedStatus(projection.getAbhaLinkedStatus());
+        return response;
+    }
+
+    public AbdmHieResponse mapToAbdmHieResponse(AbdmHieProjection abdmHieProjection) {
+
+        AbdmHieResponse response = new AbdmHieResponse();
+        response.setAbdmHieRequestDtId(abdmHieProjection.getAbdmHieRequestDtId());
+        response.setPatientName(abdmHieProjection.getPatientName());
+        response.setStatus(abdmHieProjection.getStatus());
+        response.setRequestId(abdmHieProjection.getRequestId());
+        response.setTransactionId(abdmHieProjection.getTransactionId());
+        response.setConsentId(abdmHieProjection.getConsentId());
+        response.setHiType(abdmHieProjection.getHiType());
+        response.setDeliverAt(abdmHieProjection.getDeliverAt());
+
         return response;
     }
 }
