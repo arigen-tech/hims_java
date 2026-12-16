@@ -1,6 +1,7 @@
 package com.hims.projection;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
@@ -33,4 +34,6 @@ public interface OtBookingHistoryProjection {
     Long getBookingStatusId();
     String getStatusName();
     String getExecutionStatus();
+    String getOtTypeName();
+    BigDecimal getOtTypePrice();
 }

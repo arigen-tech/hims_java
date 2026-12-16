@@ -679,6 +679,9 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
 
     private OtSurgeryAnaesthesiaResponse toAnaesthesiaResponse(Long bookingId, OtSurgeryExecution execution,
                                                                 OtSurgeryAnaesthesia anaesthesia) {
+        MasAnaesthesiaType anaesthesiaType = anaesthesia.getAnaesthesiaTypeId() == null
+                ? null
+                : anaesthesiaTypeRepository.findById(anaesthesia.getAnaesthesiaTypeId()).orElse(null);
         OtSurgeryAnaesthesiaResponse.Execution executionResponse = OtSurgeryAnaesthesiaResponse.Execution.builder()
                 .otSurgeryExecutionId(execution.getOtSurgeryExecutionId())
                 .otBookingRequestDtId(execution.getOtBookingRequestDt().getOtBookingRequestDtId())
@@ -700,6 +703,8 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
                         .otSurgeryAnaesthesiaId(anaesthesia.getOtSurgeryAnaesthesiaId())
                         .otSurgeryExecutionId(execution.getOtSurgeryExecutionId())
                         .anaesthesiaTypeId(anaesthesia.getAnaesthesiaTypeId())
+                        .anaesthesiaTypeName(anaesthesiaType == null ? null : anaesthesiaType.getAnaesthesiaTypeName())
+                        .anaesthesiaTypePrice(anaesthesiaType == null ? null : anaesthesiaType.getPrice())
                         .anaesthetistId(anaesthesia.getAnaesthetistId())
                         .assistantAnaesthetistId(anaesthesia.getAssistantAnaesthetistId())
                         .anaesthesiaStartDatetime(anaesthesia.getAnaesthesiaStartDatetime())

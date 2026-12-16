@@ -26,5 +26,6 @@ public interface OtBookingHistoryMapper {
     @Mapping(target = "surgeryTypeId", source = "surgeryTypeId")
     @Mapping(target = "surgeryTypeName", source = "surgeryTypeName")
     @Mapping(target = "surgeryLevel", source = "surgeryLevel")
+    @Mapping(target = "surgeryPrice", source = "surgeryPrice")
     OtBookingHistoryResponse.SurgeryDetail toSurgeryResponse(PendingForOtSurgeryProjection projection);
 }

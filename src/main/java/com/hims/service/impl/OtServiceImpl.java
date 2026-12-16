@@ -516,6 +516,8 @@ public class OtServiceImpl implements OtService {
                                 Collectors.mapping(otBookingHistoryMapper::toSurgeryResponse, Collectors.toList())));
         Page<OtBookingHistoryExecutionResponse> responsePage = projectionPage.map(projection -> {
             OtBookingHistoryExecutionResponse response = otBookingHistoryMapper.toExecutionResponse(projection);
+            response.setOtTypeName(projection.getOtTypeName());
+            response.setOtTypePrice(projection.getOtTypePrice());
             response.setSurgeries(surgeryDetailsByRequestId.getOrDefault(
                     projection.getHeaderid(), Collections.emptyList()));
             return response;

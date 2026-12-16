@@ -3,6 +3,7 @@ package com.hims.response;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
@@ -44,6 +45,7 @@ public class OtBookingHistoryResponse {
         private Long otBookingRequestDtId;
         private Long surgeryId;
         private String surgeryName;
+        private BigDecimal surgeryPrice;
         private Long surgeryTypeId;
         private String surgeryTypeName;
         private String surgeryLevel;

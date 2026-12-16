@@ -276,7 +276,8 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    ob.cancelled_date AS cancelledDate, ob.cancelled_by AS cancelledBy,
                    mobs.booking_status_id AS bookingStatusId,
                    mobs.status_name AS statusName,
-                   execution.execution_status AS executionStatus
+                   execution.execution_status AS executionStatus,
+                   ott.ot_type_name AS otTypeName, ott.price AS otTypePrice
             FROM ot_booking ob
             JOIN mas_ot_booking_status mobs ON ob.booking_status_id = mobs.booking_status_id
             JOIN ot_booking_request_hd obrh ON ob.ot_booking_request_id = obrh.ot_booking_request_id
@@ -284,6 +285,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN mas_department md ON obrh.department_id = md.department_id
             LEFT JOIN users surg ON obrh.primary_surgeon_id = surg.user_id
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
+            LEFT JOIN mas_ot_type ott ON mot.ot_type_id = ott.ot_type_id
             LEFT JOIN LATERAL (
                 SELECT ose.execution_status
                 FROM ot_surgery_execution ose
