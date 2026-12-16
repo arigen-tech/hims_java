@@ -9,6 +9,9 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class OtBookingHistoryExecutionResponse extends OtBookingHistoryResponse {
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private String status;
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     private String executionStatus;
 
 //    @JsonInclude(JsonInclude.Include.ALWAYS)

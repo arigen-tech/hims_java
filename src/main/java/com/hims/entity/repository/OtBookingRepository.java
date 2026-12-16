@@ -277,6 +277,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    mobs.booking_status_id AS bookingStatusId,
                    mobs.status_name AS statusName,
                    execution.execution_status AS executionStatus,
+                   execution.status AS status,
                    ott.ot_type_name AS otTypeName, ott.price AS otTypePrice
             FROM ot_booking ob
             JOIN mas_ot_booking_status mobs ON ob.booking_status_id = mobs.booking_status_id
@@ -287,9 +288,9 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
             LEFT JOIN mas_ot_type ott ON mot.ot_type_id = ott.ot_type_id
             LEFT JOIN LATERAL (
-                SELECT ose.execution_status
+                SELECT ose.execution_status, ose.status
                 FROM ot_surgery_execution ose
-                WHERE ose.ot_booking_id = ob.ot_booking_id AND ose.status = 'Y'
+                WHERE ose.ot_booking_id = ob.ot_booking_id
                 ORDER BY ose.ot_surgery_execution_id DESC
                 LIMIT 1
             ) execution ON TRUE

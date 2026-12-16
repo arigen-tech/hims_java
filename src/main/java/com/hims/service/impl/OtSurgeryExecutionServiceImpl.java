@@ -127,10 +127,12 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
         if (request.getSurgeryEndDatetime() != null) {
             execution.setSurgeryEndDatetime(request.getSurgeryEndDatetime());
         }
-        if ("Y".equals(request.getStatus())) {
-            execution.setStatus("Y");
-            execution.setExecutionStatus("COMPLETED");
-        }
+        execution.setExecutionStatus(switch (request.getStatus()) {
+            case "Y" -> "COMPLETE";
+            case "D" -> "DRAFT";
+            case "N" -> "PENDING";
+            default -> throw new SDDException(HttpStatus.BAD_REQUEST.value(), "status must be Y, D or N");
+        });
         execution.setLastChgBy(actor);
         executionRepository.save(execution);
         return success(surgeryDetailMapper.toResponse(detail));
@@ -140,7 +142,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional(readOnly = true)
     public ApiResponse<OtSurgeryDetailResponse> getSurgeryDetail(Long otBookingId) {
         OtSurgeryDetail detail = surgeryDetailRepository
-                .findByOtSurgeryExecution_OtBooking_OtBookingIdAndStatus(otBookingId)
+                .findByOtSurgeryExecution_OtBooking_OtBookingId(otBookingId)
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
                         "Surgery details not found for OT booking: " + otBookingId));
         return success(surgeryDetailMapper.toResponse(detail));
