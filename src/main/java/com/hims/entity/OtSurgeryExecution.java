@@ -66,6 +66,12 @@ public class OtSurgeryExecution {
     @Column(name = "signout_verified_datetime")
     private LocalDateTime signoutVerifiedDatetime;
 
+    @Column(name = "finalized_by", length = 200)
+    private String finalizedBy;
+
+    @Column(name = "finalized_datetime")
+    private LocalDateTime finalizedDatetime;
+
     @Column(name = "remarks", columnDefinition = "text")
     private String remarks;
 

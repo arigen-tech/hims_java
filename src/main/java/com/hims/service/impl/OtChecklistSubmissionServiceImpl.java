@@ -35,6 +35,16 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
     @Override
     @Transactional
     public ApiResponse<OtChecklistSubmitResponse> submit(OtChecklistSubmitRequest request) {
+        return save(request, true);
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse<OtChecklistSubmitResponse> submitSignout(OtChecklistSubmitRequest request) {
+        return save(request, false);
+    }
+
+    private ApiResponse<OtChecklistSubmitResponse> save(OtChecklistSubmitRequest request, boolean updateBooking) {
         String stage = request.getChecklistStage().trim().toUpperCase(Locale.ROOT);
         String checklistStatusCode = request.getChecklistStatus().trim().toUpperCase(Locale.ROOT);
         String checklistStatus = "Y".equals(checklistStatusCode) ? "COMPLETED" : "DRAFT";
@@ -106,7 +116,7 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
             itemsToSave.add(item);
         }
         itemRepository.saveAll(itemsToSave);
-        updateBookingChecklistFlag(booking, checklistStatusCode, actor, now);
+        if (updateBooking) updateBookingChecklistFlag(booking, checklistStatusCode, actor, now);
         List<OtChecklistItem> responseItems = itemRepository
                 .findByOtChecklist_OtChecklistIdOrderByOtChecklistItemId(header.getOtChecklistId());
         return ResponseUtils.createSuccessResponse(mapper.toResponse(header, responseItems), new TypeReference<>() {});

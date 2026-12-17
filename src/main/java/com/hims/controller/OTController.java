@@ -13,6 +13,9 @@ import com.hims.request.OtSurgeryExecutionRequest;
 import com.hims.request.OtSurgeryDrugRequest;
 import com.hims.request.OtSurgeryConsumableRequest;
 import com.hims.request.OtSurgeryDetailRequest;
+import com.hims.request.OtSurgerySignoutRequest;
+import com.hims.response.OtSurgerySignoutResponse;
+import com.hims.service.OtSurgerySignoutService;
 import com.hims.request.SurgeryDrugConsumableTemplateRequest;
 import com.hims.response.ActiveAdmissionOtResponse;
 import com.hims.response.ActiveAdmissionResponse;
@@ -74,6 +77,21 @@ public class OTController {
     private final OtChecklistSubmissionService otChecklistSubmissionService;
     private final PatientConsentService patientConsentService;
     private final OtSurgeryExecutionService otSurgeryExecutionService;
+    private final OtSurgerySignoutService otSurgerySignoutService;
+
+    @PostMapping("/surgeryDetail/signout")
+    @Operation(summary = "Save surgical sign-out as draft or submit and finalize surgery")
+    public ResponseEntity<ApiResponse<OtSurgerySignoutResponse>> saveSurgerySignout(
+            @Valid @RequestBody OtSurgerySignoutRequest request) {
+        return ResponseEntity.ok(otSurgerySignoutService.save(request));
+    }
+
+    @GetMapping("/surgeryDetail/signout/{otBookingId}")
+    @Operation(summary = "Get surgical sign-out and finalization details by OT booking")
+    public ResponseEntity<ApiResponse<OtSurgerySignoutResponse>> getSurgerySignout(
+            @PathVariable @Positive Long otBookingId) {
+        return ResponseEntity.ok(otSurgerySignoutService.getByBookingId(otBookingId));
+    }
 
 
     @GetMapping("/activeAdmissionList")
