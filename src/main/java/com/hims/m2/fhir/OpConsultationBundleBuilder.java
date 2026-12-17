@@ -5,6 +5,8 @@ import com.hims.entity.*;
 import com.hims.m2.util.ClinicalReportPdfGenerator;      // CHANGED 5
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Tuple;
+import jakarta.persistence.TupleElement;
 import org.hl7.fhir.r4.model.*;
 import org.hl7.fhir.r4.model.Patient;
 import org.slf4j.Logger;                                 // CHANGED 5
@@ -131,7 +133,15 @@ public class OpConsultationBundleBuilder {
                     .orElse(null);
         }
 
-        Bundle bundle = build(o, v, pat, hospital, doctor, meds, labOrderNo);
+        // Department of the consultation (shown in the PHR header after the clinic name).
+        String department = departmentName(v.getId());
+
+        // Speciality record of the visit. A visit has only one speciality, so OBG is looked up
+        // only when there is no ENT record. With neither, it is a General Medicine visit.
+        Map<String, String> ent = speciality(ENT_SQL, v.getId());
+        Map<String, String> obg = ent == null ? speciality(OBG_SQL, v.getId()) : null;
+
+        Bundle bundle = build(o, v, pat, hospital, doctor, meds, labOrderNo, department, ent, obg);
 
         return FHIR.newJsonParser()
                 .setPrettyPrint(false)
@@ -150,7 +160,10 @@ public class OpConsultationBundleBuilder {
             MasHospital hospital,
             User doctor,
             List<PatientPrescriptionDt> meds,
-            String labOrderNo
+            String labOrderNo,
+            String department,
+            Map<String, String> ent,
+            Map<String, String> obg
     ) {
 
         Bundle bundle = new Bundle();
@@ -180,17 +193,25 @@ public class OpConsultationBundleBuilder {
                 add(bundle, patient(pat));
 
         // ---- Organization ----
+        // CHANGED 10: the department is appended to the clinic name ("Arigen Hospital - ENT"), because the PHR
+        // header shows the Organization name in its "Clinic Name" row and does not show the department elsewhere.
+        // Previous line: Reference orgRef = add(bundle, organization(hospital));
         Reference orgRef =
-                add(bundle, organization(hospital));
+                add(bundle, organization(hospital, department));
 
         // ---- Practitioner ----
         Reference docRef = doctor == null
                 ? null
                 : add(bundle, practitioner(doctor));
 
+        // ---- Department (after the practitioner and the clinic) ----
+        Reference deptRef = notBlank(department)
+                ? add(bundle, departmentOrganization(department, orgRef))
+                : null;
+
         // ---- Encounter ----
         Reference encRef =
-                add(bundle, encounter(v, o, patientRef));
+                add(bundle, encounter(v, o, patientRef, department, deptRef));
 
         Date when = toDate(o.getOpdDate() != null
                 ? o.getOpdDate()
@@ -648,6 +669,14 @@ public class OpConsultationBundleBuilder {
         }
 
 
+        // Speciality examination (ENT or Obstetrics & Gynaecology) of this visit
+        if (ent != null) {
+            addEntSections(bundle, comp, ent, patientRef, docRef, when);
+        } else if (obg != null) {
+            addObgSections(bundle, comp, obg, patientRef, docRef, when);
+        }
+
+
         // Diagnosis
         if (!diag.isEmpty()) {
 
@@ -1023,6 +1052,23 @@ public class OpConsultationBundleBuilder {
         return r;
     }
 
+    /**
+     * The clinic Organization with the department appended to its name, e.g. "Arigen Hospital - ENT".   // CHANGED 10
+     * The PHR header's "Clinic Name" row shows this name. Without a department the name is unchanged.
+     * To go back to the plain clinic name, call organization(hospital) in build().
+     */
+    private Organization organization(MasHospital h, String department) {              // CHANGED 10
+
+        Organization r = organization(h);                                               // CHANGED 10
+
+        if (notBlank(department)) {                                                     // CHANGED 10
+            r.setName(h.getHospitalName() + " - " + department.trim());                 // CHANGED 10
+            setNarrative(r, "Organization: " + r.getName());                            // CHANGED 10
+        }                                                                               // CHANGED 10
+
+        return r;                                                                       // CHANGED 10
+    }
+
 
     // =========================================================
     // ENCOUNTER
@@ -1031,7 +1077,9 @@ public class OpConsultationBundleBuilder {
     private Encounter encounter(
             Visit v,
             OpdPatientDetail o,
-            Reference patientRef
+            Reference patientRef,
+            String department,
+            Reference deptRef
     ) {
 
         Encounter r = new Encounter();
@@ -1053,6 +1101,16 @@ public class OpConsultationBundleBuilder {
         );
 
         r.setSubject(patientRef);
+
+        // department name (General Medicine, ENT, Obstetrics & Gynaecology ...)
+        if (notBlank(department)) {
+            r.setServiceType(new CodeableConcept().setText(department));
+        }
+
+        // makes the department Organization reachable from the Composition (through the Encounter)
+        if (deptRef != null) {
+            r.setServiceProvider(deptRef);
+        }
 
         r.getPeriod().setStart(
                 toDate(
@@ -1459,6 +1517,415 @@ public class OpConsultationBundleBuilder {
         }
 
         entries.forEach(s::addEntry);
+    }
+
+
+    // =========================================================
+    // DEPARTMENT AND SPECIALITY (ENT / OBG)
+    // =========================================================
+
+    /** ENT examination of a visit (opd_ent_details). */
+    private static final String ENT_SQL = """
+            SELECT
+                ent_id, patient_id, visit_id, opd_date,
+                right_pinna, left_pinna, right_ear_canal, left_ear_canal, right_tm_status, left_tm_status,
+                rinne_test, weber_test, abc_test, audiometry_findings,
+                external_nose, nasal_mucosa, septum, turbinates, nasal_polyp, nasal_discharge,
+                maxillary_tenderness, frontal_tenderness,
+                oral_cavity, tonsil_grade, tonsil_congestion, tonsil_follicles, tonsil_membrane,
+                peritonsillar_abscess, pharynx, uvula, voice_quality,
+                thyroid_enlargement, neck_mass, cervical_nodes, neck_other_findings
+            FROM public.opd_ent_details
+            WHERE visit_id = :visitId
+            """;
+
+    /** Obstetrics and gynaecology examination of a visit (opd_obg_details). */
+    private static final String OBG_SQL = """
+            SELECT
+                v.visit_id,
+                p.patient_id,
+                obg.obg_id,
+                obg.opd_date,
+                COALESCE(obg.obstetric_history_notes, '') AS obstetric_history_notes,
+                COALESCE(obg.gravida, '') AS gravida,
+                COALESCE(obg.para, '') AS para,
+                COALESCE(obg.abortions, '') AS abortions,
+                COALESCE(obg.living_children, '') AS living_children,
+                COALESCE(obg.conception_type, '') AS conception_type,
+                COALESCE(obg.married_life_years, '') AS married_life_years,
+                COALESCE(obg.consanguinity, '') AS consanguinity,
+                COALESCE(obg.booked_status, '') AS booked_status,
+                COALESCE(obg.immunised_status, '') AS immunised_status,
+                COALESCE(obg.trimester, '') AS trimester,
+                COALESCE(obg.gc, '') AS gc,
+                COALESCE(obg.pallor, '') AS pallor,
+                COALESCE(obg.pedal_edema, '') AS pedal_edema,
+                COALESCE(obg.respiratory_system, '') AS respiratory_system,
+                COALESCE(obg.breath_sounds, '') AS breath_sounds,
+                COALESCE(obg.cardiovascular_s1, '') AS cardiovascular_s1,
+                COALESCE(obg.cardiovascular_s2, '') AS cardiovascular_s2,
+                COALESCE(obg.cardiovascular_murmurs, '') AS cardiovascular_murmurs,
+                COALESCE(obg.tt_status, '') AS tt_status,
+                COALESCE(obg.fhr, '') AS fhr,
+                COALESCE(obg.presentation, '') AS presentation,
+                COALESCE(obg.palpation_notes, '') AS palpation_notes,
+                COALESCE(obg.pv_done, '') AS pv_done,
+                COALESCE(obg.uterus_height, '') AS uterus_height,
+                COALESCE(obg.uterus_height_specify, '') AS uterus_height_specify,
+                COALESCE(obg.antenatal_remarks, '') AS antenatal_remarks,
+                COALESCE(obg.menarche_age, '') AS menarche_age,
+                COALESCE(obg.cycles, '') AS cycles,
+                COALESCE(obg.range_days, '') AS range_days,
+                COALESCE(obg.interval_days, '') AS interval_days,
+                COALESCE(obg.menstrual_flow, '') AS menstrual_flow,
+                COALESCE(obg.menstrual_pause, '') AS menstrual_pause,
+                COALESCE(obg.pv_os_dilatation, '') AS pv_os_dilatation,
+                COALESCE(obg.pv_effacement, '') AS pv_effacement,
+                COALESCE(obg.pv_membrane, '') AS pv_membrane,
+                COALESCE(obg.pv_liquor, '') AS pv_liquor,
+                COALESCE(obg.cervix_consistency, '') AS cervix_consistency,
+                COALESCE(obg.cervix_position, '') AS cervix_position,
+                COALESCE(obg.cervix_length, '') AS cervix_length,
+                COALESCE(obg.station_presenting, '') AS station_presenting,
+                COALESCE(obg.fetal_head, '') AS fetal_head,
+                COALESCE(obg.pelvis, '') AS pelvis,
+                COALESCE(obg.gyn_flow, '') AS gyn_flow,
+                COALESCE(obg.gyn_menarche_age, '') AS gyn_menarche_age,
+                obg.gyn_last_menstrual_period,
+                COALESCE(obg.gyn_menstrual_pattern, '') AS gyn_menstrual_pattern,
+                COALESCE(obg.gyn_cycle_type, '') AS gyn_cycle_type,
+                COALESCE(obg.sterilisation, '') AS sterilisation,
+                COALESCE(obg.abdomen_inspection, '') AS abdomen_inspection,
+                COALESCE(obg.abdomen_palpation, '') AS abdomen_palpation,
+                COALESCE(obg.pap_smear_result, '') AS pap_smear_result,
+                COALESCE(obg.local_examination_notes, '') AS local_examination_notes,
+                COALESCE(obg.per_speculum, '') AS per_speculum,
+                COALESCE(obg.bimanual_examination, '') AS bimanual_examination,
+                COALESCE(obg.gyn_obstetric_history, '') AS gyn_obstetric_history
+            FROM opd_obg_details obg
+            LEFT JOIN patient p ON p.patient_id = obg.patient_id
+            LEFT JOIN visit v ON v.visit_id = obg.visit_id
+                AND obg.patient_id = p.patient_id
+            WHERE obg.visit_id = :visitId
+            """;
+
+    /** Department name of the visit, the same one the OPD slip prints (opd_patient_details.department_id). */
+    @SuppressWarnings("unchecked")
+    private String departmentName(Long visitId) {
+
+        List<Object> rows = em.createNativeQuery(
+                        "SELECT md.department_name FROM opd_patient_details opd "
+                                + "JOIN mas_department md ON md.department_id = opd.department_id "
+                                + "WHERE opd.visit_id = :visitId")
+                .setParameter("visitId", visitId)
+                .setMaxResults(1)
+                .getResultList();
+
+        return rows.isEmpty() || rows.get(0) == null || !notBlank(rows.get(0).toString())
+                ? null
+                : rows.get(0).toString().trim();
+    }
+
+    /** One speciality row as column name (lower case) -> text; null when the visit has no such record. */
+    @SuppressWarnings("unchecked")
+    private Map<String, String> speciality(String sql, Long visitId) {
+
+        List<Tuple> rows = em.createNativeQuery(sql, Tuple.class)
+                .setParameter("visitId", visitId)
+                .setMaxResults(1)
+                .getResultList();
+
+        if (rows.isEmpty()) {
+            return null;
+        }
+
+        Tuple t = rows.get(0);
+        Map<String, String> m = new LinkedHashMap<>();
+
+        for (TupleElement<?> e : t.getElements()) {
+
+            Object value = t.get(e);
+            m.put(
+                    e.getAlias().toLowerCase(),
+                    value == null ? null : value.toString().trim()
+            );
+        }
+
+        return m;
+    }
+
+    /** The department as an Organization that is part of the clinic. */
+    private Organization departmentOrganization(String name, Reference clinicRef) {
+
+        Organization r = new Organization();
+
+        r.getMeta().addProfile(PROFILE + "Organization");
+
+        r.addType(
+                new CodeableConcept().addCoding(
+                        new Coding(
+                                "http://terminology.hl7.org/CodeSystem/organization-type",
+                                "dept",
+                                "Hospital Department"
+                        )
+                )
+        );
+
+        // the Organization profile requires an identifier
+        r.addIdentifier()
+                .setType(
+                        new CodeableConcept().addCoding(
+                                new Coding(
+                                        "http://terminology.hl7.org/CodeSystem/v2-0203",
+                                        "PRN",
+                                        "Provider number"
+                                )
+                        )
+                )
+                .setSystem("https://hims.local/department")
+                .setValue(name);
+
+        r.setName(name);
+
+        if (clinicRef != null) {
+            r.setPartOf(clinicRef);
+        }
+
+        setNarrative(r, "Department: " + name);
+
+        return r;
+    }
+
+
+    // ---------------- ENT ----------------
+
+    private void addEntSections(
+            Bundle bundle,
+            Composition comp,
+            Map<String, String> m,
+            Reference patientRef,
+            Reference docRef,
+            Date when
+    ) {
+
+        List<Reference> refs = new ArrayList<>();
+
+        // Ear
+        List<String[]> ear = new ArrayList<>();
+        finding(ear, "Pinna", rightLeft(m.get("right_pinna"), m.get("left_pinna")));
+        finding(ear, "Ear canal", rightLeft(m.get("right_ear_canal"), m.get("left_ear_canal")));
+        finding(ear, "Tympanic membrane (TM) status", rightLeft(m.get("right_tm_status"), m.get("left_tm_status")));
+        findings(bundle, refs, "ENT examination - Ear", ear, patientRef, docRef, when);
+
+        // Hearing tests
+        List<String[]> hearing = new ArrayList<>();
+        finding(hearing, "Rinne test", m.get("rinne_test"));
+        finding(hearing, "Weber test", m.get("weber_test"));
+        finding(hearing, "ABC test", m.get("abc_test"));
+        finding(hearing, "Audiometry findings", m.get("audiometry_findings"));
+        findings(bundle, refs, "Hearing tests", hearing, patientRef, docRef, when);
+
+        // Nose and sinuses
+        List<String[]> nose = new ArrayList<>();
+        finding(nose, "External nose", m.get("external_nose"));
+        finding(nose, "Mucosa", m.get("nasal_mucosa"));
+        finding(nose, "Septum", m.get("septum"));
+        finding(nose, "Turbinates", m.get("turbinates"));
+        finding(nose, "Nasal polyp", m.get("nasal_polyp"));
+        finding(nose, "Discharge", m.get("nasal_discharge"));
+        finding(nose, "Maxillary", m.get("maxillary_tenderness"));
+        finding(nose, "Frontal", m.get("frontal_tenderness"));
+        findings(bundle, refs, "Nose and sinuses (PNS)", nose, patientRef, docRef, when);
+
+        // Throat / oropharynx
+        List<String[]> throat = new ArrayList<>();
+        finding(throat, "Oral cavity", m.get("oral_cavity"));
+        finding(throat, "Tonsil size (grade)", m.get("tonsil_grade"));
+        finding(throat, "Congestion", m.get("tonsil_congestion"));
+        finding(throat, "Follicles", m.get("tonsil_follicles"));
+        finding(throat, "Membrane", m.get("tonsil_membrane"));
+        finding(throat, "Peritonsillar abscess", m.get("peritonsillar_abscess"));
+        finding(throat, "Pharynx", m.get("pharynx"));
+        finding(throat, "Uvula", m.get("uvula"));
+        finding(throat, "Voice assessment", m.get("voice_quality"));
+        findings(bundle, refs, "Throat / Oropharynx", throat, patientRef, docRef, when);
+
+        // Neck
+        List<String[]> neck = new ArrayList<>();
+        finding(neck, "Thyroid enlargement", m.get("thyroid_enlargement"));
+        finding(neck, "Neck mass", m.get("neck_mass"));
+        finding(neck, "Cervical nodes", m.get("cervical_nodes"));
+        finding(neck, "Other findings", m.get("neck_other_findings"));
+        findings(bundle, refs, "Neck", neck, patientRef, docRef, when);
+
+        if (!refs.isEmpty()) {
+            // LOINC "Physical findings note"
+            section(comp, LOINC, "29545-1", "Physical findings note", "ENT examination", null, refs);
+        }
+    }
+
+
+    // ---------------- Obstetrics and gynaecology ----------------
+
+    private void addObgSections(
+            Bundle bundle,
+            Composition comp,
+            Map<String, String> m,
+            Reference patientRef,
+            Reference docRef,
+            Date when
+    ) {
+
+        List<Reference> refs = new ArrayList<>();
+
+        // Details
+        List<String[]> details = new ArrayList<>();
+        finding(details, "Obstetric history", m.get("obstetric_history_notes"));
+        finding(details, "Gravida", m.get("gravida"));
+        finding(details, "Para", m.get("para"));
+        finding(details, "Abortion", m.get("abortions"));
+        finding(details, "Living children", m.get("living_children"));
+        finding(details, "Conception", m.get("conception_type"));
+        finding(details, "Married life", m.get("married_life_years"));
+        finding(details, "Consanguinity", m.get("consanguinity"));
+        finding(details, "Booked", m.get("booked_status"));
+        finding(details, "Immunised", m.get("immunised_status"));
+        finding(details, "I, II, III trimesters", m.get("trimester"));
+        finding(details, "GC (gestational calculation)", m.get("gc"));
+        finding(details, "Pallor", m.get("pallor"));
+        finding(details, "Pedal edema", m.get("pedal_edema"));
+        finding(details, "TT (tetanus toxoid)", m.get("tt_status"));
+        finding(details, "FHR (fetal heart rate)", m.get("fhr"));
+        finding(details, "Presentation", m.get("presentation"));
+        finding(details, "Palpation", m.get("palpation_notes"));
+        finding(details, "PV (per vaginal examination)", m.get("pv_done"));
+        finding(details, "Inspection - height of uterus", m.get("uterus_height"));
+        finding(details, "Specify", m.get("uterus_height_specify"));
+        finding(details, "Remarks", m.get("antenatal_remarks"));
+        findings(bundle, refs, "Obstetrics and Gynaecology - Details", details, patientRef, docRef, when);
+
+        // Menstrual history
+        List<String[]> menstrual = new ArrayList<>();
+        finding(menstrual, "Age of menarche", m.get("menarche_age"));
+        finding(menstrual, "Cycles", m.get("cycles"));
+        finding(menstrual, "Range no of days", m.get("range_days"));
+        finding(menstrual, "Interval", m.get("interval_days"));
+        finding(menstrual, "Flow", m.get("menstrual_flow"));
+        finding(menstrual, "Menstrual pause", m.get("menstrual_pause"));
+        findings(bundle, refs, "Menstrual history", menstrual, patientRef, docRef, when);
+
+        // Systemic examination
+        List<String[]> systemic = new ArrayList<>();
+        finding(systemic, "Respiratory system", m.get("respiratory_system"));
+        finding(systemic, "Breath sounds", m.get("breath_sounds"));
+        finding(systemic, "Cardiovascular S1", m.get("cardiovascular_s1"));
+        finding(systemic, "Cardiovascular S2", m.get("cardiovascular_s2"));
+        finding(systemic, "Murmurs", m.get("cardiovascular_murmurs"));
+        findings(bundle, refs, "Systemic examination", systemic, patientRef, docRef, when);
+
+        // Per vaginal examination
+        List<String[]> pv = new ArrayList<>();
+        finding(pv, "OS dilatation of cervix", m.get("pv_os_dilatation"));
+        finding(pv, "Effacement of cervix", m.get("pv_effacement"));
+        finding(pv, "Membrane", m.get("pv_membrane"));
+        finding(pv, "Liquor", m.get("pv_liquor"));
+        finding(pv, "Consistency of cervix", m.get("cervix_consistency"));
+        finding(pv, "Position of cervix", m.get("cervix_position"));
+        finding(pv, "Length of cervix", m.get("cervix_length"));
+        finding(pv, "Station of presenting part", m.get("station_presenting"));
+        finding(pv, "Head", m.get("fetal_head"));
+        finding(pv, "Pelvis", m.get("pelvis"));
+        findings(bundle, refs, "Per vaginal examination", pv, patientRef, docRef, when);
+
+        // Gynaecology
+        List<String[]> gyn = new ArrayList<>();
+        finding(gyn, "Flow", m.get("gyn_flow"));
+        finding(gyn, "Age of menarche", m.get("gyn_menarche_age"));
+        finding(gyn, "Last menstrual period", m.get("gyn_last_menstrual_period"));
+        finding(gyn, "Menstrual pattern", m.get("gyn_menstrual_pattern"));
+        finding(gyn, "Cycle type", m.get("gyn_cycle_type"));
+        finding(gyn, "Sterilisation", m.get("sterilisation"));
+        finding(gyn, "Abdomen inspection", m.get("abdomen_inspection"));
+        finding(gyn, "Abdomen palpation", m.get("abdomen_palpation"));
+        finding(gyn, "Pap smear result", m.get("pap_smear_result"));
+        finding(gyn, "Local examination notes", m.get("local_examination_notes"));
+        finding(gyn, "Per speculum", m.get("per_speculum"));
+        finding(gyn, "Bimanual examination", m.get("bimanual_examination"));
+        finding(gyn, "Obstetric history (gynaecology)", m.get("gyn_obstetric_history"));
+        findings(bundle, refs, "Gynaecology", gyn, patientRef, docRef, when);
+
+        if (!refs.isEmpty()) {
+            // LOINC "Physical findings note"
+            section(comp, LOINC, "29545-1", "Physical findings note",
+                    "Obstetrics and Gynaecology examination", null, refs);
+        }
+    }
+
+
+    // ---------------- speciality helpers ----------------
+
+    /** Adds "label: value" when the value is filled. */
+    private void finding(List<String[]> list, String label, String value) {
+
+        if (notBlank(value)) {
+            list.add(new String[]{label, value.trim()});
+        }
+    }
+
+    /** "R: right; L: left", leaving out the side that is empty. */
+    private String rightLeft(String right, String left) {
+
+        return Stream.of(
+                        notBlank(right) ? "R: " + right.trim() : null,
+                        notBlank(left) ? "L: " + left.trim() : null
+                )
+                .filter(this::notBlank)
+                .collect(Collectors.joining("; "));
+    }
+
+    /**
+     * One group of findings becomes one Observation: the string value lists every "label: value" line
+     * (this is what PHR apps show). The per-finding components are no longer added (see CHANGED 10 below).
+     */
+    private void findings(
+            Bundle bundle,
+            List<Reference> refs,
+            String title,
+            List<String[]> list,
+            Reference patientRef,
+            Reference docRef,
+            Date when
+    ) {
+
+        if (list.isEmpty()) {
+            return;
+        }
+
+        String text = list.stream()
+                .map(f -> f[0] + ": " + f[1])
+                .collect(Collectors.joining("\n"));
+
+        Observation obs = noteObservation(title, text, patientRef, docRef, when);
+
+        obs.addCategory(
+                new CodeableConcept().addCoding(
+                        new Coding(
+                                "http://terminology.hl7.org/CodeSystem/observation-category",
+                                "exam",
+                                "Exam"
+                        )
+                )
+        );
+
+        // CHANGED 10: every finding is already listed line by line in the string value above. PHR apps read a
+        // component's value as number + unit, so string components were shown as "Value: NA / Value Unit: NA".
+        // for (String[] f : list) {
+        //     obs.addComponent()
+        //             .setCode(new CodeableConcept().setText(f[0]))
+        //             .setValue(new StringType(f[1]));
+        // }
+
+        refs.add(add(bundle, obs));
     }
 
 
