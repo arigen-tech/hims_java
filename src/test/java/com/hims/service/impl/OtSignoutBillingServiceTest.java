@@ -102,7 +102,7 @@ class OtSignoutBillingServiceTest {
         verify(details).saveAll(argThat(rows -> ((List<IpdBillingDetails>) rows).stream()
                 .anyMatch(row -> "OT_ADDITIONAL_SURGERY_1_20".equals(row.getReferenceNo())
                         && new BigDecimal("30").equals(row.getAmount())
-                        && "Additional Surgery Charges - Appendectomy".equals(row.getItemName()))));
+                        && "Additional Surgery - Appendectomy".equals(row.getItemName()))));
     }
 
     @Test void missingAdditionalPriceDoesNotWrite() {

@@ -33,7 +33,7 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
         // Lock the parent so simultaneous draft/submit requests cannot create duplicate headers.
         OtSurgeryExecution execution = executionRepository.findForSurgeryDetailUpdate(request.getOtBookingId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Surgery execution not found"));
-        if (execution.getFinalizedDatetime() != null) {
+        if ("S".equalsIgnoreCase(execution.getStatus()) || execution.getFinalizedDatetime() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Surgery has already been finalized");
         }
         String actor = userContextService.getCurrentUserFullNameFromToken();
@@ -63,6 +63,7 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
             execution.setFinalizedBy(actor);
             execution.setFinalizedDatetime(now);
         }
+        execution.setStatus(submit ? "S" : "D");
         executionRepository.save(execution);
         return response(execution);
     }

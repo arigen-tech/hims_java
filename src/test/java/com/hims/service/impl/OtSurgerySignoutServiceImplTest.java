@@ -53,14 +53,14 @@ class OtSurgerySignoutServiceImplTest {
         return request;
     }
 
-    @Test void draftDoesNotFinalizeOrChangeExecutionStatuses() {
+    @Test void draftSetsDraftStatusWithoutFinalizing() {
         var execution = prepare("D");
         service.save(request("D"));
         assertEquals("Sign-out notes", execution.getSignoutRemarks());
         verifyNoInteractions(billingService);
         assertNull(execution.getFinalizedDatetime());
         assertNull(execution.getSignoutVerifiedBy());
-        assertEquals("N", execution.getStatus());
+        assertEquals("D", execution.getStatus());
         assertEquals("COMPLETE", execution.getExecutionStatus());
         verify(checklistService).submitSignout(argThat(r -> "D".equals(r.getChecklistStatus())
                 && "POST_OP".equals(r.getChecklistStage())));
@@ -74,7 +74,7 @@ class OtSurgerySignoutServiceImplTest {
         assertEquals("Test User", execution.getFinalizedBy());
         assertNotNull(execution.getFinalizedDatetime());
         assertEquals(execution.getFinalizedDatetime(), execution.getSignoutVerifiedDatetime());
-        assertEquals("N", execution.getStatus());
+        assertEquals("S", execution.getStatus());
         verify(checklistService).submitSignout(argThat(r -> "Y".equals(r.getChecklistStatus())));
     }
 
@@ -85,6 +85,20 @@ class OtSurgerySignoutServiceImplTest {
         var exception = assertThrows(ResponseStatusException.class, () -> service.save(request("D")));
         assertEquals(409, exception.getStatusCode().value());
         verifyNoInteractions(checklistService);
+        verify(executionRepository, never()).save(any());
+    }
+
+    @Test void submittedStatusRejectsDraftEvenWithoutFinalizedTimestamp() {
+        OtSurgeryExecution execution = new OtSurgeryExecution();
+        execution.setStatus("S");
+        when(executionRepository.findForSurgeryDetailUpdate(15L)).thenReturn(Optional.of(execution));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> service.save(request("D")));
+
+        assertEquals(409, exception.getStatusCode().value());
+        assertEquals("S", execution.getStatus());
+        verifyNoInteractions(checklistService, billingService);
         verify(executionRepository, never()).save(any());
     }
 
