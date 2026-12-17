@@ -60,6 +60,9 @@ public class OtSurgeryExecution {
     @Column(name = "signout_remarks", columnDefinition = "text")
     private String signoutRemarks;
 
+    @Column(name = "additional_surgery_remark", columnDefinition = "text")
+    private String additionalSurgeryRemark;
+
     @Column(name = "signout_verified_by", length = 200)
     private String signoutVerifiedBy;
 

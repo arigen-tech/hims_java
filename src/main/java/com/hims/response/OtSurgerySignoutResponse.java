@@ -12,6 +12,7 @@ public class OtSurgerySignoutResponse {
     private String checklistStage;
     private String checklistStatus;
     private String signoutRemarks;
+    private String additionalSurgeryRemark;
     private String signoutVerifiedBy;
     private LocalDateTime signoutVerifiedDatetime;
     private String finalizedBy;

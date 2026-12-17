@@ -23,6 +23,7 @@ class OtSurgerySignoutServiceImplTest {
     @Mock OtChecklistItemRepository itemRepository;
     @Mock OtChecklistSubmissionService checklistService;
     @Spy OtChecklistMapper checklistMapper = new OtChecklistMapper();
+    @Mock OtSignoutBillingService billingService;
     @Mock UserContextService userContextService;
     @InjectMocks OtSurgerySignoutServiceImpl service;
 
@@ -56,6 +57,7 @@ class OtSurgerySignoutServiceImplTest {
         var execution = prepare("D");
         service.save(request("D"));
         assertEquals("Sign-out notes", execution.getSignoutRemarks());
+        verifyNoInteractions(billingService);
         assertNull(execution.getFinalizedDatetime());
         assertNull(execution.getSignoutVerifiedBy());
         assertEquals("N", execution.getStatus());
@@ -68,6 +70,7 @@ class OtSurgerySignoutServiceImplTest {
         var execution = prepare("S");
         service.save(request("S"));
         assertEquals("Test User", execution.getSignoutVerifiedBy());
+        verify(billingService).addCharges(execution.getOtBooking(), "Test User", null);
         assertEquals("Test User", execution.getFinalizedBy());
         assertNotNull(execution.getFinalizedDatetime());
         assertEquals(execution.getFinalizedDatetime(), execution.getSignoutVerifiedDatetime());

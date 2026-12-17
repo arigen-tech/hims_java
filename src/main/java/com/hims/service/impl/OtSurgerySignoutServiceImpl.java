@@ -25,6 +25,7 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
     private final OtChecklistSubmissionService checklistService;
     private final OtChecklistMapper checklistMapper;
     private final UserContextService userContextService;
+    private final OtSignoutBillingService billingService;
 
     @Override
     @Transactional
@@ -52,8 +53,10 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
         }).toList());
         checklistService.submitSignout(checklist);
         execution.setSignoutRemarks(request.getSignoutRemarks());
+        execution.setAdditionalSurgeryRemark(request.getAdditionalSurgeryRemark());
         execution.setLastChgBy(actor);
         if (submit) {
+            billingService.addCharges(execution.getOtBooking(), actor, request.getAdditionalSurgeryId());
             LocalDateTime now = LocalDateTime.now();
             execution.setSignoutVerifiedBy(actor);
             execution.setSignoutVerifiedDatetime(now);
@@ -86,6 +89,7 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
         result.setChecklistStatus("COMPLETED".equals(header.getChecklistStatus()) ? "S" : "D");
         result.setItems(checklist.getItems());
         result.setSignoutRemarks(execution.getSignoutRemarks());
+        result.setAdditionalSurgeryRemark(execution.getAdditionalSurgeryRemark());
         result.setSignoutVerifiedBy(execution.getSignoutVerifiedBy());
         result.setSignoutVerifiedDatetime(execution.getSignoutVerifiedDatetime());
         result.setFinalizedBy(execution.getFinalizedBy());

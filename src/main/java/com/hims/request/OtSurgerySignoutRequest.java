@@ -14,6 +14,8 @@ public class OtSurgerySignoutRequest {
     private String checklistStatus;
     @Size(max = 4000)
     private String signoutRemarks;
+    private String additionalSurgeryRemark;
+    private List<@NotNull @Positive Long> additionalSurgeryId;
     @NotNull @Valid
     private List<@NotNull SignoutChecklistItem> items;
 

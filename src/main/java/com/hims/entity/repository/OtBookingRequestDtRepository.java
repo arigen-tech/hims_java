@@ -12,6 +12,15 @@ import java.util.List;
 
 public interface OtBookingRequestDtRepository extends JpaRepository<OtBookingRequestDt, Long> {
 
+    @Query(value = """
+        SELECT dt.*
+        FROM ot_booking_request_dt dt
+        WHERE dt.ot_booking_request_id = :otBookingRequestId
+        ORDER BY dt.sequence_no, dt.ot_booking_request_dt_id
+        """,  nativeQuery = true)
+    List<OtBookingRequestDt> findByOtBookingRequest_OtBookingRequestId(
+            @Param("otBookingRequestId") Long otBookingRequestId);
+
     List<OtBookingRequestDt> findByOtBookingRequest(
             OtBookingRequestHd otBookingRequest
     );
