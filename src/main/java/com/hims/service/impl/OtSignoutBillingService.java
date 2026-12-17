@@ -108,7 +108,7 @@ public class OtSignoutBillingService {
                     throw new SDDException(HttpStatus.BAD_REQUEST.value(),
                             "Price is missing or invalid for additional surgery ID: " + surgeryId);
                 }
-                String itemName = "Additional Surgery Charges - " + prices.get(0).getSurgery().getSurgeryName();
+                String itemName = "Additional Surgery - " + prices.get(0).getSurgery().getSurgeryName();
                 billingDetails.add(createBillingDetail(header, category, amount, itemName,
                         "OT_ADDITIONAL_SURGERY_" + booking.getOtBookingId() + "_" + surgeryId, surgeryId));
                 total = total.add(amount);
