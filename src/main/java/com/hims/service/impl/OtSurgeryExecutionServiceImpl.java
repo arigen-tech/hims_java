@@ -43,6 +43,18 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService {
+    private final com.hims.mapper.OtSurgeryExecutionListMapper executionListMapper;
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>> getActiveExecutions(
+            String patientName, String mobileNo, int page, int size) {
+        return success(executionRepository.findActiveExecutions(
+                patientName == null ? "" : patientName.trim(),
+                mobileNo == null ? "" : mobileNo.trim(), PageRequest.of(page, size))
+                .map(executionListMapper::toResponse));
+    }
+
     @Value("${surgeryDrugConsumableTemplate.status.active}")
     private String activeStatus;
 

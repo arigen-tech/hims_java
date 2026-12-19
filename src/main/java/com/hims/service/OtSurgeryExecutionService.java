@@ -17,6 +17,7 @@ import java.util.List;
 import com.hims.response.SurgeryDrugConsumableTemplateResponse;
 
 public interface OtSurgeryExecutionService {
+    ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>> getActiveExecutions(String patientName, String mobileNo, int page, int size);
     ApiResponse<OtSurgeryDetailResponse> saveSurgeryDetail(OtSurgeryDetailRequest request);
     ApiResponse<OtSurgeryDetailResponse> getSurgeryDetail(Long otBookingId);
     ApiResponse<OtSurgeryExecutionResponse> saveExecution(OtSurgeryExecutionRequest request);

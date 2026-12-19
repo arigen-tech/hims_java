@@ -19,6 +19,8 @@ public interface OtBookingHistoryMapper {
     @Mapping(target = "otBookingRequestId", source = "headerid")
     @Mapping(target = "isChecklistDone", source = "checklistDone")
     @Mapping(target = "surgeries", ignore = true)
+    @Mapping(target = "roomId", source = "roomId")
+    @Mapping(target = "bedId", source = "bedId")
     OtBookingHistoryExecutionResponse toExecutionResponse(OtBookingHistoryProjection projection);
 
     @Mapping(target = "otBookingRequestDtId", source = "otBookingDtId")

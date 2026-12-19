@@ -8,10 +8,12 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "ot_surgery_execution", schema = "public", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_ot_surgery_execution_booking", columnNames = "ot_booking_id")
+        @UniqueConstraint(name = "uk_surgery_execution_booking_detail", columnNames = {"ot_booking_id", "ot_booking_request_dt_id"})
 }, indexes = {
         @Index(name = "idx_ot_surgery_execution_booking", columnList = "ot_booking_id"),
-        @Index(name = "idx_ot_surgery_execution_request_dt", columnList = "ot_booking_request_dt_id")
+        @Index(name = "idx_ot_surgery_execution_request_dt", columnList = "ot_booking_request_dt_id"),
+        @Index(name = "idx_ose_room_id", columnList = "room_id"),
+        @Index(name = "idx_ose_bed_id", columnList = "bed_id")
 })
 @Getter
 @Setter
@@ -19,6 +21,25 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class OtSurgeryExecution {
+    @Column(name = "received_datetime")
+    private LocalDateTime receivedDatetime;
+
+    @Column(name = "received_by", length = 50)
+    private String receivedBy;
+
+    @Column(name = "handover_given_by", length = 50)
+    private String handoverGivenBy;
+
+    @Column(name = "receiving_remarks", columnDefinition = "text")
+    private String receivingRemarks;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "room_id", foreignKey = @ForeignKey(name = "fk_ose_room"))
+    private MasRoom room;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "bed_id", foreignKey = @ForeignKey(name = "fk_ose_bed"))
+    private MasBed bed;
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "ot_surgery_execution_id", nullable = false)

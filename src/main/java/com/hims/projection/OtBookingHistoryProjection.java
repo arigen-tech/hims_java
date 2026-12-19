@@ -34,6 +34,8 @@ public interface OtBookingHistoryProjection {
     Long getBookingStatusId();
     String getStatusName();
     String getExecutionStatus();
+    Long getRoomId();
+    Long getBedId();
     String getStatus();
     String getOtTypeName();
     BigDecimal getOtTypePrice();
