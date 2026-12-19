@@ -16,6 +16,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    java.util.Optional<OtBooking> findLockedByOtBookingId(Long otBookingId);
+
     // Keep page and count eligibility rules identical.
     String PAC_PENDING_FILTER = """
             WHERE ob.is_pac_required = 'Y'
@@ -276,7 +279,11 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    ob.cancelled_date AS cancelledDate, ob.cancelled_by AS cancelledBy,
                    mobs.booking_status_id AS bookingStatusId,
                    mobs.status_name AS statusName,
-                   execution.execution_status AS executionStatus
+                   execution.execution_status AS executionStatus,
+                   execution.room_id AS roomId,
+                   execution.bed_id AS bedId,
+                   execution.status AS status,
+                   ott.ot_type_name AS otTypeName, ott.price AS otTypePrice
             FROM ot_booking ob
             JOIN mas_ot_booking_status mobs ON ob.booking_status_id = mobs.booking_status_id
             JOIN ot_booking_request_hd obrh ON ob.ot_booking_request_id = obrh.ot_booking_request_id
@@ -284,14 +291,16 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN mas_department md ON obrh.department_id = md.department_id
             LEFT JOIN users surg ON obrh.primary_surgeon_id = surg.user_id
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
+            LEFT JOIN mas_ot_type ott ON mot.ot_type_id = ott.ot_type_id
             LEFT JOIN LATERAL (
-                SELECT ose.execution_status
+                SELECT ose.execution_status, ose.status, ose.room_id, ose.bed_id
                 FROM ot_surgery_execution ose
-                WHERE ose.ot_booking_id = ob.ot_booking_id AND ose.status = 'Y'
+                WHERE ose.ot_booking_id = ob.ot_booking_id
                 ORDER BY ose.ot_surgery_execution_id DESC
                 LIMIT 1
             ) execution ON TRUE
             WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
+              AND execution.bed_id IS NULL
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
               AND (CAST(:scheduledDate AS date) IS NULL OR ob.scheduled_date = CAST(:scheduledDate AS date))
@@ -318,7 +327,15 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN mas_department md ON obrh.department_id = md.department_id
             LEFT JOIN users surg ON obrh.primary_surgeon_id = surg.user_id
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
+            LEFT JOIN LATERAL (
+                SELECT ose.bed_id
+                FROM ot_surgery_execution ose
+                WHERE ose.ot_booking_id = ob.ot_booking_id
+                ORDER BY ose.ot_surgery_execution_id DESC
+                LIMIT 1
+            ) execution ON TRUE
             WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
+              AND execution.bed_id IS NULL
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
               AND (CAST(:scheduledDate AS date) IS NULL OR ob.scheduled_date = CAST(:scheduledDate AS date))

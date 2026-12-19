@@ -43,6 +43,18 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService {
+    private final com.hims.mapper.OtSurgeryExecutionListMapper executionListMapper;
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>> getActiveExecutions(
+            String patientName, String mobileNo, int page, int size) {
+        return success(executionRepository.findActiveExecutions(
+                patientName == null ? "" : patientName.trim(),
+                mobileNo == null ? "" : mobileNo.trim(), PageRequest.of(page, size))
+                .map(executionListMapper::toResponse));
+    }
+
     @Value("${surgeryDrugConsumableTemplate.status.active}")
     private String activeStatus;
 
@@ -127,10 +139,12 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
         if (request.getSurgeryEndDatetime() != null) {
             execution.setSurgeryEndDatetime(request.getSurgeryEndDatetime());
         }
-        if ("Y".equals(request.getStatus())) {
-            execution.setStatus("Y");
-            execution.setExecutionStatus("COMPLETED");
-        }
+        execution.setExecutionStatus(switch (request.getStatus()) {
+            case "Y" -> "COMPLETE";
+            case "D" -> "DRAFT";
+            case "N" -> "PENDING";
+            default -> throw new SDDException(HttpStatus.BAD_REQUEST.value(), "status must be Y, D or N");
+        });
         execution.setLastChgBy(actor);
         executionRepository.save(execution);
         return success(surgeryDetailMapper.toResponse(detail));
@@ -140,7 +154,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional(readOnly = true)
     public ApiResponse<OtSurgeryDetailResponse> getSurgeryDetail(Long otBookingId) {
         OtSurgeryDetail detail = surgeryDetailRepository
-                .findByOtSurgeryExecution_OtBooking_OtBookingIdAndStatus(otBookingId)
+                .findByOtSurgeryExecution_OtBooking_OtBookingId(otBookingId)
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
                         "Surgery details not found for OT booking: " + otBookingId));
         return success(surgeryDetailMapper.toResponse(detail));
@@ -679,6 +693,9 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
 
     private OtSurgeryAnaesthesiaResponse toAnaesthesiaResponse(Long bookingId, OtSurgeryExecution execution,
                                                                 OtSurgeryAnaesthesia anaesthesia) {
+        MasAnaesthesiaType anaesthesiaType = anaesthesia.getAnaesthesiaTypeId() == null
+                ? null
+                : anaesthesiaTypeRepository.findById(anaesthesia.getAnaesthesiaTypeId()).orElse(null);
         OtSurgeryAnaesthesiaResponse.Execution executionResponse = OtSurgeryAnaesthesiaResponse.Execution.builder()
                 .otSurgeryExecutionId(execution.getOtSurgeryExecutionId())
                 .otBookingRequestDtId(execution.getOtBookingRequestDt().getOtBookingRequestDtId())
@@ -700,6 +717,8 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
                         .otSurgeryAnaesthesiaId(anaesthesia.getOtSurgeryAnaesthesiaId())
                         .otSurgeryExecutionId(execution.getOtSurgeryExecutionId())
                         .anaesthesiaTypeId(anaesthesia.getAnaesthesiaTypeId())
+                        .anaesthesiaTypeName(anaesthesiaType == null ? null : anaesthesiaType.getAnaesthesiaTypeName())
+                        .anaesthesiaTypePrice(anaesthesiaType == null ? null : anaesthesiaType.getPrice())
                         .anaesthetistId(anaesthesia.getAnaesthetistId())
                         .assistantAnaesthetistId(anaesthesia.getAssistantAnaesthetistId())
                         .anaesthesiaStartDatetime(anaesthesia.getAnaesthesiaStartDatetime())

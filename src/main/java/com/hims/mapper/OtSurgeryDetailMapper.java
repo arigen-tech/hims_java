@@ -26,5 +26,6 @@ public interface OtSurgeryDetailMapper {
     @Mapping(target = "surgeryStartDatetime", source = "otSurgeryExecution.surgeryStartDatetime")
     @Mapping(target = "surgeryEndDatetime", source = "otSurgeryExecution.surgeryEndDatetime")
     @Mapping(target = "executionStatus", source = "otSurgeryExecution.executionStatus")
+    @Mapping(target = "status", source = "otSurgeryExecution.status")
     OtSurgeryDetailResponse toResponse(OtSurgeryDetail detail);
 }
