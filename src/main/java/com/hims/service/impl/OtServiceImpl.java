@@ -28,6 +28,7 @@ import com.hims.request.OtBookingCancelRequest;
 import com.hims.request.OtTeamMemberRequest;
 import com.hims.request.OtTeamMemberDetailRequest;
 import com.hims.service.OtService;
+import com.hims.service.OtBookingStatusService;
 import com.hims.utils.ResponseUtils;
 import jakarta.transaction.Transactional;
 import jakarta.persistence.EntityManager;
@@ -75,6 +76,7 @@ public class OtServiceImpl implements OtService {
     private final OtDepartmentMapper otDepartmentMapper;
     private final OtTeamMemberMapper otTeamMemberMapper;
     private final OtBookingStatusLogRepository otBookingStatusLogRepository;
+    private final OtBookingStatusService bookingStatusService;
     private final OtBookingRescheduleCancelHistoryRepository otBookingRescheduleCancelHistoryRepository;
     private final OtTeamMemberRepository otTeamMemberRepository;
     private final ObjectMapper objectMapper;
@@ -888,12 +890,8 @@ public class OtServiceImpl implements OtService {
             throw new SDDException("status", 400, "OT booking status code is required");
         }
 
-        OtBooking booking = otBookingRepository.findById(otBookingId)
-                .orElseThrow(() -> new SDDException("otBookingId", 404, "OT booking not found"));
-        MasOtBookingStatus toStatus = masOtBookingStatusRepository.findByStatusCodeIgnoreCase(normalizedStatusCode)
-                .filter(status -> "Y".equalsIgnoreCase(status.getStatus()))
-                .orElseThrow(() -> new SDDException("status", 404,
-                        "Active OT booking status not found: " + normalizedStatusCode));
+        OtBooking booking = bookingStatusService.lockBooking(otBookingId);
+        MasOtBookingStatus toStatus = bookingStatusService.findActiveStatus(normalizedStatusCode);
 
         MasOtBookingStatus fromStatus = booking.getBookingStatus();
         if (fromStatus != null && Objects.equals(fromStatus.getBookingStatusId(), toStatus.getBookingStatusId())) {
@@ -916,32 +914,13 @@ public class OtServiceImpl implements OtService {
 
         UserContext userContext = userContextService.getCurrentUserContext();
         String changedBy = userContext.getUserFullName();
-        LocalDateTime now = LocalDateTime.now();
-        booking.setBookingStatus(toStatus);
-        booking.setLastChgBy(changedBy);
-        booking.setLastChgDate(now);
-        otBookingRepository.save(booking);
+        bookingStatusService.changeStatus(booking, toStatus, changedBy, remark);
         if(normalizedStatusCode.equals(otBookingStatusSentToOt))
         {
             Inpatient inpatient = inpatientRepository.getById(booking.getOtBookingRequest().getAdmissionId().getInpatientId());
             inpatient.setMasIpdInternalStatus(masIpdInternalStatusRepository.findByStatusCode("IOT"));
             inpatientRepository.save(inpatient);
         }
-        OtBookingStatusLog statusLog = OtBookingStatusLog.builder()
-                .otBooking(booking)
-                .fromStatus(fromStatus)
-                .toStatus(toStatus)
-                .actionRemarks(remark == null || remark.isBlank()
-                        ? "OT Status updated from " + fromStatus.getStatusCode() + " to " + toStatus.getStatusCode()
-                        : remark.trim())
-                .changedBy(changedBy)
-                .changedDate(now)
-                .status("Y")
-                .lastChgBy(changedBy)
-                .lastChgDate(now)
-                .build();
-        otBookingStatusLogRepository.save(statusLog);
-
         return ResponseUtils.createSuccessResponse(
                 "OT booking status updated to " + toStatus.getStatusCode(), new TypeReference<>() {});
     }

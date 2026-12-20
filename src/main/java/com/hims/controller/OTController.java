@@ -73,7 +73,19 @@ public class OTController {
         return ResponseEntity.ok(otRecoveryTransferService.transfer(request));
     }
 
-    private final com.hims.service.PostRecoveryVitalService postRecoveryVitalService;
+    @PostMapping("/postRecovery/patientTransfer")
+    public ResponseEntity<ApiResponse<PostRecoveryPatientTransferResponse>> transferPatient(
+            @Valid @RequestBody com.hims.request.PostRecoveryPatientTransferRequest request) {
+        return ResponseEntity.ok(otRecoveryTransferService.transferFromRecovery(request));
+    }
+
+    @GetMapping("/postRecovery/patientTransfer")
+    public ResponseEntity<ApiResponse<PostRecoveryPatientTransferResponse>> getPatientTransfer(
+            @RequestParam @Positive Long otSurgeryExecutionId) {
+        return ResponseEntity.ok(otRecoveryTransferService.getPatientTransfer(otSurgeryExecutionId));
+    }
+
+    private final PostRecoveryVitalService postRecoveryVitalService;
 
     @PostMapping("/postRecovery/vitals")
     @Operation(summary = "Record a post-recovery vital observation")

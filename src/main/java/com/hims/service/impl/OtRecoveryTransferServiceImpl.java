@@ -3,7 +3,7 @@ package com.hims.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.hims.constants.AppConstants;
 import com.hims.entity.*;
-import com.hims.entity.repository.IpTransferRequestRepository;
+import com.hims.entity.repository.*;
 import com.hims.exception.SDDException;
 import com.hims.mapper.OtRecoveryTransferMapper;
 import com.hims.request.BedTransferRequest;
@@ -12,10 +12,6 @@ import com.hims.response.ApiResponse;
 import com.hims.response.OtRecoveryTransferResponse;
 import com.hims.service.*;
 import com.hims.utils.ResponseUtils;
-import com.hims.entity.repository.OtBookingRepository;
-import com.hims.entity.repository.InpatientRepository;
-import com.hims.entity.repository.MasBedRepository;
-import com.hims.entity.repository.OtSurgeryExecutionRepository;
 import org.springframework.http.HttpStatus;
 
 import lombok.RequiredArgsConstructor;
@@ -27,6 +23,9 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService {
+    private final PostOperativeRecoveryRepository recoveryRepository;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final OtBookingRepository bookingRepository;
     private final InpatientRepository inpatientRepository;
     private final MasBedRepository bedRepository;
@@ -88,6 +87,98 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
         return ResponseUtils.createSuccessResponse(
                 transferMapper.toResponse(saved, booking.getOtBookingId(), handoverGivenBy), new TypeReference<>() {});
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ApiResponse<com.hims.response.PostRecoveryPatientTransferResponse> transferFromRecovery(
+            com.hims.request.PostRecoveryPatientTransferRequest request) {
+        PostOperativeRecovery recovery = findRecovery(request.getOtSurgeryExecutionId());
+        OtBooking booking = bookingRepository.findLockedByOtBookingId(recovery.getOtBooking().getOtBookingId())
+                .orElseThrow(() -> new SDDException(404, "OT booking not found"));
+        // Read the latest transfer state after serializing confirmations for this booking.
+        entityManager.refresh(recovery);
+        if (recovery.getTransferStatus() != null) {
+            throw new SDDException(409, "Recovery patient transfer has already been completed");
+        }
+        if (!"R".equals(recovery.getStatus())) {
+            throw new SDDException(409, "Recovery is not ready for transfer");
+        }
+        if (recovery.getClearanceDatetime() == null || request.getTransferDatetime().isBefore(recovery.getClearanceDatetime())) {
+            throw new SDDException(400, "Transfer time cannot precede clearance");
+        }
+        Inpatient inpatient = getInpatientForTransfer(booking);
+        if (!recovery.getInpatient().getInpatientId().equals(inpatient.getInpatientId())
+                || !recoveryWardId.equals(inpatient.getAdmittingWardId().getWardId())) {
+            throw new SDDException(409, "Patient is not currently in the recovery ward");
+        }
+        MasBed bed = bedRepository.findLockedByBedId(request.getToBedId())
+                .orElseThrow(() -> new SDDException(404, "Destination bed not found"));
+        MasRoom room = bed.getRoomId();
+        if (room == null || room.getMasWard() == null
+                || !request.getToWardId().equals(room.getMasWard().getWardId())
+                || !AppConstants.STATUS_Y.equalsIgnoreCase(room.getMasWard().getStatus())
+                || !AppConstants.STATUS_Y.equalsIgnoreCase(room.getStatus())
+                || !AppConstants.STATUS_Y.equalsIgnoreCase(bed.getStatus())
+                || bed.getBedStatusId() == null
+                || !availableBedStatusId.equals(bed.getBedStatusId().getBedStatusId())
+                || inpatient.getBed().getBedId().equals(bed.getBedId())) {
+            throw new SDDException(409, "Destination ward/bed is invalid or unavailable");
+        }
+        MasBed source = bedRepository.findLockedByBedId(inpatient.getBed().getBedId())
+                .orElseThrow(() -> new SDDException(404, "Current bed not found"));
+        if (source.getRoomId() == null) throw new SDDException(409, "Current bed has no room");
+        User doctor = booking.getOtBookingRequest().getPrimarySurgeonId();
+        if (doctor == null) doctor = inpatient.getDoctor();
+        if (doctor == null) throw new SDDException(400, "No doctor assigned");
+        recovery.setFromWardId(inpatient.getAdmittingWardId().getWardId());
+        recovery.setFromBedId(source.getBedId());
+        BedTransferRequest transfer = buildTransferRequest(inpatient, bed, doctor);
+        transfer.setToWard(request.getToWardId());
+        transfer.setClinicalNotes(request.getTransferRemarks());
+        createAndAcceptTransfer(transfer);
+        recovery.setToWardId(request.getToWardId());
+        recovery.setToBedId(bed.getBedId());
+        recovery.setTransferDatetime(request.getTransferDatetime());
+        recovery.setAccompaniedBy(request.getAccompaniedBy());
+        recovery.setTransferMode(request.getTransferMode());
+        recovery.setReasonForTransfer(request.getReasonForTransfer());
+        recovery.setTransferRemarks(request.getTransferRemarks());
+        recovery.setTransferStatus(AppConstants.IPD_BED_TRANSFER_STATUS_COMPLETE);
+        recovery.setTransferredBy(userContextService.getCurrentUserFullNameFromToken());
+        recovery.setLastChgBy(recovery.getTransferredBy());
+        recovery.setLastChgDate(java.time.LocalDateTime.now());
+        recoveryRepository.save(recovery);
+        return ResponseUtils.createSuccessResponse(patientTransferResponse(recovery), new TypeReference<>() {});
+    }
+
+    private PostOperativeRecovery findRecovery(Long executionId) {
+        return recoveryRepository.findFirstByOtSurgeryExecution_OtSurgeryExecutionIdOrderByPostOperativeRecoveryIdDesc(executionId)
+                .orElseThrow(() -> new SDDException(404, "Post-operative recovery not found"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<com.hims.response.PostRecoveryPatientTransferResponse> getPatientTransfer(Long executionId) {
+        return ResponseUtils.createSuccessResponse(patientTransferResponse(findRecovery(executionId)), new TypeReference<>() {});
+    }
+
+    private com.hims.response.PostRecoveryPatientTransferResponse patientTransferResponse(PostOperativeRecovery recovery) {
+        var response = new com.hims.response.PostRecoveryPatientTransferResponse();
+        response.setOtSurgeryExecutionId(recovery.getOtSurgeryExecution().getOtSurgeryExecutionId());
+        response.setTransferDatetime(recovery.getTransferDatetime());
+        response.setAccompaniedBy(recovery.getAccompaniedBy());
+        response.setTransferMode(recovery.getTransferMode());
+        response.setReasonForTransfer(recovery.getReasonForTransfer());
+        response.setTransferRemarks(recovery.getTransferRemarks());
+        response.setTransferStatus(recovery.getTransferStatus());
+        response.setTransferredBy(recovery.getTransferredBy());
+        response.setFromWardId(recovery.getFromWardId());
+        response.setFromBedId(recovery.getFromBedId());
+        response.setToWardId(recovery.getToWardId());
+        response.setToBedId(recovery.getToBedId());
+        return response;
+    }
+
 
     private IpTransferRequest createAndAcceptTransfer(BedTransferRequest transfer) {
         requireSuccess(ipdPatientService.saveBedTransferRequest(transfer));

@@ -76,4 +76,26 @@ public class PostOperativeRecovery {
     private String lastChgBy;
     @Column(name = "last_chg_date")
     private LocalDateTime lastChgDate;
+    @Column(name = "transfer_datetime")
+    private LocalDateTime transferDatetime;
+    @Column(name = "accompanied_by")
+    private String accompaniedBy;
+    @Column(name = "transfer_mode", length = 50)
+    private String transferMode;
+    @Column(name = "reason_for_transfer", columnDefinition = "text")
+    private String reasonForTransfer;
+    @Column(name = "transfer_remarks", columnDefinition = "text")
+    private String transferRemarks;
+    @Column(name = "transfer_status", length = 30)
+    private String transferStatus;
+    @Column(name = "transferred_by")
+    private String transferredBy;
+    @Column(name = "from_ward_id")
+    private Long fromWardId;
+    @Column(name = "from_bed_id")
+    private Long fromBedId;
+    @Column(name = "to_ward_id")
+    private Long toWardId;
+    @Column(name = "to_bed_id")
+    private Long toBedId;
 }

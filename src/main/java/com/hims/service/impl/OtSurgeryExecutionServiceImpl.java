@@ -21,6 +21,7 @@ import com.hims.response.OtSurgeryDetailResponse;
 import com.hims.response.UserContext;
 import com.hims.response.SurgeryDrugConsumableTemplateResponse;
 import com.hims.service.OtSurgeryExecutionService;
+import com.hims.service.OtBookingStatusService;
 import com.hims.service.UserContextService;
 import com.hims.utils.ResponseUtils;
 import lombok.RequiredArgsConstructor;
@@ -78,6 +79,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
 
 
     private final OtBookingRepository bookingRepository;
+    private final OtBookingStatusService bookingStatusService;
     private final OtBookingRequestDtRepository bookingRequestDtRepository;
     private final OtSurgeryExecutionRepository executionRepository;
     private final OtSurgeryDetailRepository surgeryDetailRepository;
@@ -109,6 +111,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional
     public ApiResponse<OtSurgeryDetailResponse> saveSurgeryDetail(OtSurgeryDetailRequest request) {
         Long bookingId = request.getOtBookingId();
+        OtBooking booking = bookingStatusService.lockBooking(bookingId);
         OtSurgeryExecution execution = executionRepository.findForSurgeryDetailUpdate(bookingId)
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(),
                         "Surgery execution not found for OT booking: " + bookingId));
@@ -118,6 +121,9 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
                 .orElse(null);
         if (detail != null && "Y".equalsIgnoreCase(detail.getStatus())) {
             throw new SDDException(HttpStatus.CONFLICT.value(), "Surgery details already submitted");
+        }
+        if ("Y".equals(request.getStatus())) {
+            bookingStatusService.markCompleted(booking, actor);
         }
         if (detail == null) {
             detail = surgeryDetailMapper.toEntity(request);
@@ -164,6 +170,8 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional
     public ApiResponse<List<OtSurgeryDrugResponse>> saveDrug(OtSurgeryDrugRequest request) {
         String actor = userContextService.getCurrentUserFullNameFromToken();
+        OtBooking booking = bookingStatusService.lockBooking(request.getOtBookingId());
+        bookingStatusService.markInProgress(booking, actor);
         OtSurgeryExecution execution = executionRepository
                 .findByOtBooking_OtBookingId(request.getOtBookingId())
                 .orElse(null);
@@ -193,6 +201,8 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional
     public ApiResponse<List<OtSurgeryConsumableResponse>> saveConsumables(OtSurgeryConsumableRequest request) {
         String actor = userContextService.getCurrentUserFullNameFromToken();
+        OtBooking booking = bookingStatusService.lockBooking(request.getOtBookingId());
+        bookingStatusService.markInProgress(booking, actor);
         OtSurgeryExecution execution = executionRepository
                 .findByOtBooking_OtBookingId(request.getOtBookingId())
                 .orElse(null);
@@ -465,6 +475,8 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
     @Transactional
     public ApiResponse<OtSurgeryAnaesthesiaResponse> saveAnaesthesia(OtSurgeryAnaesthesiaRequest request) {
         String actor = userContextService.getCurrentUserFullNameFromToken();
+        OtBooking lockedBooking = bookingStatusService.lockBooking(request.getOtBookingId());
+        bookingStatusService.markInProgress(lockedBooking, actor);
         ExecutionSaveResult executionSaveResult = persistExecution(toExecutionRequest(request), actor);
         OtBooking booking = executionSaveResult.booking();
         OtSurgeryExecution execution = executionSaveResult.execution();
