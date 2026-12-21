@@ -3,10 +3,13 @@ package com.hims.m2.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.hims.constants.AppConstants;
 import com.hims.exception.SDDException;
+import com.hims.m2.entity.Repository.AbdmHieRequestDtRepository;
 import com.hims.m2.entity.Repository.AbdmPatientM2Repository;
 import com.hims.m2.entity.Repository.MasFhirHiTypeRepository;
 import com.hims.m2.mapper.AbdmM2Mapper;
+import com.hims.m2.projection.AbdmHieProjection;
 import com.hims.m2.projection.PatientAbdmM2RecordProjection;
+import com.hims.m2.response.AbdmHieResponse;
 import com.hims.m2.response.PatientAbdmM2RecordResponse;
 import com.hims.m2.service.PatientAbdmM2RecordService;
 import com.hims.projection.PatientAbdmM2RecordCountProjection;
@@ -31,6 +34,8 @@ public class PatientAbdmM2RecordServiceImpl implements PatientAbdmM2RecordServic
     private final MasFhirHiTypeRepository masFhirHiTypeRepository;
 
     private final AbdmPatientM2Repository abdmPatientM2Repository;
+
+    private final AbdmHieRequestDtRepository abdmHieRequestDtRepository;
 
     private final AbdmM2Mapper abdmM2Mapper;
 
@@ -220,5 +225,23 @@ public class PatientAbdmM2RecordServiceImpl implements PatientAbdmM2RecordServic
             );
         }
     }
+
+    @Override
+    public ApiResponse<AbdmHieResponse> getAbdmHieDetails(String source, Long sourceId) {
+        AbdmHieProjection abdmHieProjection = abdmHieRequestDtRepository
+                .findBySourceAndSourceId(source, sourceId)
+                .orElseThrow(() ->
+                        new SDDException(
+                                "AbdmHieDetails",
+                                HttpStatus.NOT_FOUND.value(),
+                                "No ABDM HIE details found for the given source and sourceId"
+                        )
+                );
+        return ResponseUtils.createSuccessResponse(
+                abdmM2Mapper.mapToAbdmHieResponse(abdmHieProjection),
+                new TypeReference<>() {}
+        );
+    }
+
 
 }

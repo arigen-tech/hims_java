@@ -1,6 +1,7 @@
 package com.hims.m2.service;
 
 
+import com.hims.m2.response.AbdmHieResponse;
 import com.hims.m2.response.PatientAbdmM2RecordResponse;
 import com.hims.projection.PatientAbdmM2RecordCountProjection;
 import com.hims.response.ApiResponse;
@@ -21,4 +22,8 @@ public interface PatientAbdmM2RecordService {
             String hiType,
             String abhaLinkedStatus
     );
+
+     ApiResponse<AbdmHieResponse> getAbdmHieDetails(
+            String source,
+            Long sourceId);
 }
