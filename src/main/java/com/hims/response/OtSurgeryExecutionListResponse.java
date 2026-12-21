@@ -25,7 +25,9 @@ public class OtSurgeryExecutionListResponse {
     private String bedNumber;
     private String handoverGivenBy;
     private String status;
-    private String recoveryStatus;
+    private Long statusId;
+    private String statusCode;
+    private String statusName;
     private String patientName;
     private String surgeonName;
 }

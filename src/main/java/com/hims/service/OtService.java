@@ -28,7 +28,7 @@ public interface OtService {
 
     ApiResponse<Page<PendingForOtResponse>> pendingForReviewOt(int page, int size, String patientName, String mobileNo, String patientType);
 
-    ApiResponse<Page<OtBookingHistoryResponse>> getOtBookingHistory(String patient, Long patientId, java.time.LocalDate scheduledDate, Boolean ipd, Long statusId, Long otId, Long departmentId, int page, int size);
+    ApiResponse<Page<OtBookingHistoryResponse>> getOtBookingHistory(String patient, Long patientId, java.time.LocalDate scheduledDate, Boolean ipd, Long statusId, Long otId, Long departmentId, Long inPatientId, int page, int size);
     ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceiptList(String search, Long departmentId, int page, int size);
     ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceivedInOtList(String search, Long departmentId, String checklistStatus, int page, int size);
     ApiResponse<Page<OtBookingHistoryExecutionResponse>> getPatientReceivedInOtListWithExecutionStatus(String search, Long departmentId, String checklistStatus, int page, int size);

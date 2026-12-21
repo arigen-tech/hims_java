@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -190,7 +191,7 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
         if (userContext == null || userContext.getHospitalId() == null || userContext.getDepartmentId() == null) {
             throw new SDDException(HttpStatus.BAD_REQUEST.value(), "Hospital and department are required in access token");
         }
-        List<OtSurgeryDrugResponse> responses = new java.util.ArrayList<>(request.getItems().size());
+        List<OtSurgeryDrugResponse> responses = new ArrayList<>(request.getItems().size());
         for (OtSurgeryDrugRequest.DrugItem drugItem : request.getItems()) {
             responses.add(saveDrugItem(execution, drugItem, userContext, actor));
         }

@@ -36,7 +36,9 @@ mb.bed_id as "bedId",
 mb.bed_number as "bedNumber",
 ose.handover_given_by as "handoverGivenBy",
 ose.status as "status",
-por.status as "recoveryStatus",
+recovery_status.booking_status_id as "statusId",
+recovery_status.status_code as "statusCode",
+recovery_status.status_name as "statusName",
 p.p_fn as "patientFirstName",
 p.p_mn as "patientMiddleName",
 p.p_ln as "patientLastName",
@@ -58,6 +60,7 @@ left join mas_operation_theatre mo on ob.ot_id = mo.ot_id
 left join ot_surgery_anaesthesia osa on ose.ot_surgery_execution_id = osa.ot_surgery_execution_id
 left join mas_anaesthesia_type mat on osa.anaesthesia_type_id = mat.anaesthesia_type_id
 left join post_operative_recovery por on ose.ot_surgery_execution_id = por.ot_surgery_execution_id
+left join mas_ot_booking_status recovery_status on por.status_id = recovery_status.booking_status_id
 where ose.status = 'Y'
 and (:patientName = '' or lower(concat_ws(' ', nullif(trim(p.p_fn), ''), nullif(trim(p.p_mn), ''), nullif(trim(p.p_ln), ''))) like lower(concat('%', :patientName, '%')))
 and (:mobileNo = '' or p.p_mobile_number like concat('%', :mobileNo, '%'))

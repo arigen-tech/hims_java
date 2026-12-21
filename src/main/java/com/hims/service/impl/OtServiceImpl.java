@@ -97,6 +97,10 @@ public class OtServiceImpl implements OtService {
     private String otBookingStatusSentToOt;
     @Value("${ot.booking.status-code.received-in-ot}")
     private String otBookingStatusReceivedInOt;
+    @Value("${ot.booking.status-code.in-progress}")
+    private String otBookingStatusInProgress;
+    @Value("${ot.booking.status-code.completed}")
+    private String otBookingStatusCompleted;
 
     @Autowired
     private UserContextService userContextService;
@@ -403,11 +407,11 @@ public class OtServiceImpl implements OtService {
     @Transactional
     public ApiResponse<Page<OtBookingHistoryResponse>> getOtBookingHistory(
             String patient, Long patientId, LocalDate scheduledDate, Boolean ipd, Long statusId,
-            Long otId, Long departmentId, int page, int size) {
+            Long otId, Long departmentId, Long inPatientId, int page, int size) {
         Pageable pageable = PageRequest.of(page, size);
         Page<OtBookingHistoryProjection> projectionPage = otBookingRepository.findBookingHistory(
                 patient == null || patient.isBlank() ? null : patient.trim(), patientId, scheduledDate, ipd,
-                statusId, null, otId, departmentId, pageable);
+                statusId, null, otId, departmentId, inPatientId, pageable);
         List<Long> requestIds = projectionPage.getContent().stream()
                 .map(OtBookingHistoryProjection::getHeaderid)
                 .filter(Objects::nonNull)
@@ -440,7 +444,7 @@ public class OtServiceImpl implements OtService {
                 ? Page.empty(pageable)
                 : otBookingRepository.findBookingHistory(
                         search == null || search.isBlank() ? null : search.trim(), null, null, null,
-                        sentToOtStatusId, null, null, departmentId, pageable);
+                        sentToOtStatusId, null, null, departmentId, null, pageable);
         List<Long> requestIds = projectionPage.getContent().stream()
                 .map(OtBookingHistoryProjection::getHeaderid)
                 .filter(Objects::nonNull)
@@ -472,7 +476,7 @@ public class OtServiceImpl implements OtService {
                 ? Page.empty(pageable)
                 : otBookingRepository.findBookingHistory(
                         search == null || search.isBlank() ? null : search.trim(), null, null, null,
-                        receivedStatusId, normalizedChecklistStatus, null, departmentId, pageable);
+                        receivedStatusId, normalizedChecklistStatus, null, departmentId, null, pageable);
         List<Long> requestIds = projectionPage.getContent().stream()
                 .map(OtBookingHistoryProjection::getHeaderid)
                 .filter(Objects::nonNull)
@@ -497,14 +501,12 @@ public class OtServiceImpl implements OtService {
     @Transactional
     public ApiResponse<Page<OtBookingHistoryExecutionResponse>> getPatientReceivedInOtListWithExecutionStatus(
             String search, Long departmentId, String checklistStatus, int page, int size) {
-        Long receivedStatusId = otBookingRepository.findActiveBookingStatusId(otBookingStatusReceivedInOt).orElse(null);
+        List<String> statusCodes = List.of(otBookingStatusReceivedInOt, otBookingStatusInProgress, otBookingStatusCompleted);
         Pageable pageable = PageRequest.of(page, size);
         String normalizedChecklistStatus = normalizeChecklistStatus(checklistStatus);
-        Page<OtBookingHistoryProjection> projectionPage = receivedStatusId == null
-                ? Page.empty(pageable)
-                : otBookingRepository.findBookingHistoryWithExecutionStatus(
-                        search == null || search.isBlank() ? null : search.trim(), null, null, null,
-                        receivedStatusId, normalizedChecklistStatus, null, departmentId, pageable);
+        Page<OtBookingHistoryProjection> projectionPage = otBookingRepository.findBookingHistoryWithExecutionStatus(
+                search == null || search.isBlank() ? null : search.trim(), null, null, null,
+                statusCodes, normalizedChecklistStatus, null, departmentId, pageable);
         List<Long> requestIds = projectionPage.getContent().stream()
                 .map(OtBookingHistoryProjection::getHeaderid)
                 .filter(Objects::nonNull)

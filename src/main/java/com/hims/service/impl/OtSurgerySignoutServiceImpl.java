@@ -63,7 +63,7 @@ public class OtSurgerySignoutServiceImpl implements OtSurgerySignoutService {
             execution.setFinalizedBy(actor);
             execution.setFinalizedDatetime(now);
         }
-        execution.setStatus(submit ? "S" : "D");
+        execution.setStatus("Y");
         executionRepository.save(execution);
         return response(execution);
     }

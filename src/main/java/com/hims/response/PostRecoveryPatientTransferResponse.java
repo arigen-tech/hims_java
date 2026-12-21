@@ -9,7 +9,9 @@ public class PostRecoveryPatientTransferResponse {
     private String transferMode;
     private String reasonForTransfer;
     private String transferRemarks;
-    private String transferStatus;
+    private Long statusId;
+    private String statusCode;
+    private String statusName;
     private String transferredBy;
     private Long fromWardId;
     private Long fromBedId;

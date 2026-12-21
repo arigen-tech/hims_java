@@ -24,7 +24,9 @@ public interface OtSurgeryExecutionListProjection {
     String getBedNumber();
     String getHandoverGivenBy();
     String getStatus();
-    String getRecoveryStatus();
+    Long getStatusId();
+    String getStatusCode();
+    String getStatusName();
     String getPatientFirstName();
     String getPatientMiddleName();
     String getPatientLastName();

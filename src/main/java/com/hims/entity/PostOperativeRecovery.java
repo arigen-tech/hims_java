@@ -59,8 +59,9 @@ public class PostOperativeRecovery {
     @Column(name = "assessment_remarks", columnDefinition = "text")
     private String assessmentRemarks;
 
-    @Column(name = "status", length = 1, nullable = false)
-    private String status;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "status_id", referencedColumnName = "booking_status_id", nullable = false)
+    private MasOtBookingStatus bookingStatus;
 
     @Column(name = "surgeon_instructions", columnDefinition = "text")
     private String surgeonInstructions;
@@ -86,8 +87,6 @@ public class PostOperativeRecovery {
     private String reasonForTransfer;
     @Column(name = "transfer_remarks", columnDefinition = "text")
     private String transferRemarks;
-    @Column(name = "transfer_status", length = 30)
-    private String transferStatus;
     @Column(name = "transferred_by")
     private String transferredBy;
     @Column(name = "from_ward_id")

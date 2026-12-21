@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +31,12 @@ public class OtBookingStatusService {
     private String inProgressCode;
     @Value("${ot.booking.status-code.completed}")
     private String completedCode;
+    @Value("${ot.booking.status-code.under-recovery}")
+    private String underRecoveryCode;
+    @Value("${ot.booking.status-code.ready-for-transfer}")
+    private String readyForTransferCode;
+    @Value("${ot.booking.status-code.patient-transferred}")
+    private String patientTransferredCode;
 
     public OtBooking lockBooking(Long bookingId) {
         return bookingRepository.findLockedByOtBookingId(bookingId)
@@ -45,7 +52,9 @@ public class OtBookingStatusService {
 
     /** The caller must hold the booking lock until its clinical transaction commits. */
     public void markInProgress(OtBooking booking, String actor) {
-        if (hasStatus(booking, inProgressCode) || hasStatus(booking, completedCode)) {
+        if (hasStatus(booking, inProgressCode) || hasStatus(booking, completedCode)
+                || hasStatus(booking, underRecoveryCode) || hasStatus(booking, readyForTransferCode)
+                || hasStatus(booking, patientTransferredCode)) {
             return;
         }
         requireStatus(booking, receivedInOtCode, inProgressCode);
@@ -62,9 +71,7 @@ public class OtBookingStatusService {
         if (fromStatus != null && Objects.equals(fromStatus.getBookingStatusId(), toStatus.getBookingStatusId())) {
             return false;
         }
-        if (hasStatus(booking, completedCode)) {
-            throw new SDDException("status", 400, "Completed OT booking status cannot be changed");
-        }
+        validateRecoveryTransition(booking, toStatus.getStatusCode());
         LocalDateTime now = LocalDateTime.now();
         booking.setBookingStatus(toStatus);
         booking.setLastChgBy(actor);
@@ -86,7 +93,55 @@ public class OtBookingStatusService {
 
     private boolean hasStatus(OtBooking booking, String code) {
         return booking.getBookingStatus() != null
-                && code.equalsIgnoreCase(booking.getBookingStatus().getStatusCode());
+                && code != null && code.equalsIgnoreCase(booking.getBookingStatus().getStatusCode());
+    }
+
+    public boolean isReadyForTransfer(MasOtBookingStatus status) {
+        return status != null && readyForTransferCode.equalsIgnoreCase(status.getStatusCode());
+    }
+
+    public MasOtBookingStatus validateRecoveryAssessment(OtBooking booking, String requestedCode) {
+        String code = normalizeCode(requestedCode);
+        if (!code.equalsIgnoreCase(underRecoveryCode) && !code.equalsIgnoreCase(readyForTransferCode)) {
+            throw new SDDException("statusCode", 400, "Recovery status must be UNDER_RECOVERY or READY_FOR_TRANSFER");
+        }
+        if (hasStatus(booking, readyForTransferCode) || hasStatus(booking, patientTransferredCode)) {
+            throw new SDDException(409, "Recovery is ready for transfer or already transferred and cannot be updated");
+        }
+        validateRecoveryTransition(booking, code);
+        return findActiveStatus(code);
+    }
+
+    public MasOtBookingStatus validatePatientTransfer(OtBooking booking) {
+        if (hasStatus(booking, patientTransferredCode)) {
+            throw new SDDException(409, "Recovery patient transfer has already been completed");
+        }
+        if (!hasStatus(booking, readyForTransferCode)) {
+            throw new SDDException(409, "Recovery is not ready for transfer");
+        }
+        return findActiveStatus(patientTransferredCode);
+    }
+
+    private String normalizeCode(String code) {
+        if (code == null || code.isBlank()) {
+            throw new SDDException("statusCode", 400, "Status code is required");
+        }
+        return code.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private void validateRecoveryTransition(OtBooking booking, String target) {
+        boolean underRecovery = target.equalsIgnoreCase(underRecoveryCode);
+        boolean ready = target.equalsIgnoreCase(readyForTransferCode);
+        boolean transferred = target.equalsIgnoreCase(patientTransferredCode);
+        if (((underRecovery || ready) && (hasStatus(booking, completedCode) || hasStatus(booking, underRecoveryCode)))
+                || (transferred && hasStatus(booking, readyForTransferCode))) {
+            return;
+        }
+        if (underRecovery || ready || transferred || hasStatus(booking, completedCode)
+                || hasStatus(booking, underRecoveryCode) || hasStatus(booking, readyForTransferCode)
+                || hasStatus(booking, patientTransferredCode)) {
+            throw new SDDException("statusCode", 400, "Invalid OT booking status transition to " + target);
+        }
     }
 
     private void requireStatus(OtBooking booking, String expectedCode, String targetCode) {

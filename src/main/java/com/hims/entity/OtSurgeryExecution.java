@@ -61,7 +61,7 @@ public class OtSurgeryExecution {
 
     @Builder.Default
     @Column(name = "execution_status", nullable = false, length = 20)
-    private String executionStatus = "NOT_STARTED";
+    private String executionStatus = "IN_PROGRESS";
 
     @Column(name = "procedure_confirmed", length = 1)
     private String procedureConfirmed;

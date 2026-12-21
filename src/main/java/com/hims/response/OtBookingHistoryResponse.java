@@ -15,6 +15,13 @@ public class OtBookingHistoryResponse {
     private Long patientId;
     private String uhidNo;
     private String patientName;
+    private LocalDate dob;
+    private Long genderId;
+    private String gender;
+    private Long wardId;
+    private String wardName;
+    private Long bedId;
+    private String bedName;
     private Long departmentId;
     private String departmentName;
     private List<SurgeryDetail> surgeries;

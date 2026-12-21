@@ -19,6 +19,17 @@ public interface PostOperativeRecoveryMapper {
     @Mapping(target = "lastChgBy", ignore = true)
     @Mapping(target = "lastChgDate", ignore = true)
     @Mapping(target = "clearanceDatetime", ignore = true)
+    @Mapping(target = "bookingStatus", ignore = true)
+    @Mapping(target = "transferDatetime", ignore = true)
+    @Mapping(target = "accompaniedBy", ignore = true)
+    @Mapping(target = "transferMode", ignore = true)
+    @Mapping(target = "reasonForTransfer", ignore = true)
+    @Mapping(target = "transferRemarks", ignore = true)
+    @Mapping(target = "transferredBy", ignore = true)
+    @Mapping(target = "fromWardId", ignore = true)
+    @Mapping(target = "fromBedId", ignore = true)
+    @Mapping(target = "toWardId", ignore = true)
+    @Mapping(target = "toBedId", ignore = true)
     PostOperativeRecovery toEntity(PostOperativeRecoveryRequest request);
 
     @InheritConfiguration(name = "toEntity")
@@ -30,5 +41,8 @@ public interface PostOperativeRecoveryMapper {
     @Mapping(target = "receivedBy", source = "otSurgeryExecution.receivedBy")
     @Mapping(target = "receivedDatetime", source = "otSurgeryExecution.receivedDatetime")
     @Mapping(target = "receivingRemarks", source = "otSurgeryExecution.receivingRemarks")
+    @Mapping(target = "statusId", source = "bookingStatus.bookingStatusId")
+    @Mapping(target = "statusCode", source = "bookingStatus.statusCode")
+    @Mapping(target = "statusName", source = "bookingStatus.statusName")
     PostOperativeRecoveryResponse toResponse(PostOperativeRecovery recovery);
 }

@@ -13,6 +13,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
 
@@ -190,17 +192,26 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    obrh.priority AS priority,
                    ob.cancelled_date AS cancelledDate, ob.cancelled_by AS cancelledBy,
                    mobs.booking_status_id AS bookingStatusId,
-                   mobs.status_name AS statusName
+                   mobs.status_name AS statusName,
+                   p.p_dob AS dob,
+                   gender.id AS genderId, gender.gender_name AS gender,
+                   ward.ward_id AS wardId, ward.ward_name AS wardName,
+                   bed.bed_id AS bedId, bed.bed_number AS bedName
             FROM ot_booking ob
             JOIN mas_ot_booking_status mobs ON ob.booking_status_id = mobs.booking_status_id
             JOIN ot_booking_request_hd obrh ON ob.ot_booking_request_id = obrh.ot_booking_request_id
             JOIN patient p ON obrh.patient_id = p.patient_id
             JOIN mas_department md ON obrh.department_id = md.department_id
+            LEFT JOIN mas_gender gender ON gender.id = p.p_gender_id
+            LEFT JOIN inpatient ip ON ip.inpatient_id = obrh.admission_id
+            LEFT JOIN mas_ward ward ON ward.ward_id = ip.admitting_ward_id
+            LEFT JOIN mas_bed bed ON bed.bed_id = ip.bed_id
             LEFT JOIN users surg ON obrh.primary_surgeon_id = surg.user_id
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
             WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
+              AND (:inPatientId IS NULL OR obrh.admission_id = :inPatientId)
               AND (CAST(:scheduledDate AS date) IS NULL OR ob.scheduled_date = CAST(:scheduledDate AS date))
               AND (:ipd IS NULL OR upper(coalesce(obrh.request_source, '')) = CASE WHEN :ipd THEN 'IPD' ELSE 'OPD' END)
               AND (:otId IS NULL OR ob.ot_id = :otId)
@@ -228,6 +239,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
+              AND (:inPatientId IS NULL OR obrh.admission_id = :inPatientId)
               AND (CAST(:scheduledDate AS date) IS NULL OR ob.scheduled_date = CAST(:scheduledDate AS date))
               AND (:ipd IS NULL OR upper(coalesce(obrh.request_source, '')) = CASE WHEN :ipd THEN 'IPD' ELSE 'OPD' END)
               AND (:otId IS NULL OR ob.ot_id = :otId)
@@ -250,6 +262,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                                                         @Param("checklistStatus") String checklistStatus,
                                                         @Param("otId") Long otId,
                                                         @Param("departmentId") Long departmentId,
+                                                        @Param("inPatientId") Long inPatientId,
                                                         Pageable pageable);
 
     @Query(value = """
@@ -279,6 +292,8 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                    ob.cancelled_date AS cancelledDate, ob.cancelled_by AS cancelledBy,
                    mobs.booking_status_id AS bookingStatusId,
                    mobs.status_name AS statusName,
+                   p.p_dob AS dob,
+                   gender.id AS genderId, gender.gender_name AS gender,
                    execution.execution_status AS executionStatus,
                    execution.room_id AS roomId,
                    execution.bed_id AS bedId,
@@ -289,6 +304,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             JOIN ot_booking_request_hd obrh ON ob.ot_booking_request_id = obrh.ot_booking_request_id
             JOIN patient p ON obrh.patient_id = p.patient_id
             JOIN mas_department md ON obrh.department_id = md.department_id
+            LEFT JOIN mas_gender gender ON gender.id = p.p_gender_id
             LEFT JOIN users surg ON obrh.primary_surgeon_id = surg.user_id
             LEFT JOIN mas_operation_theatre mot ON ob.ot_id = mot.ot_id
             LEFT JOIN mas_ot_type ott ON mot.ot_type_id = ott.ot_type_id
@@ -299,7 +315,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                 ORDER BY ose.ot_surgery_execution_id DESC
                 LIMIT 1
             ) execution ON TRUE
-            WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
+            WHERE mobs.status_code IN (:statusCodes) AND mobs.status = 'Y'
               AND execution.bed_id IS NULL
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
@@ -334,7 +350,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
                 ORDER BY ose.ot_surgery_execution_id DESC
                 LIMIT 1
             ) execution ON TRUE
-            WHERE (:statusId IS NULL OR mobs.booking_status_id = :statusId)
+            WHERE mobs.status_code IN (:statusCodes) AND mobs.status = 'Y'
               AND execution.bed_id IS NULL
               AND (:checklistStatus IS NULL OR UPPER(COALESCE(ob.is_checklist_done, 'N')) = UPPER(:checklistStatus))
               AND (:patientId IS NULL OR p.patient_id = :patientId)
@@ -357,7 +373,7 @@ public interface OtBookingRepository extends JpaRepository<OtBooking,Long> {
             @Param("patientId") Long patientId,
             @Param("scheduledDate") java.time.LocalDate scheduledDate,
             @Param("ipd") Boolean ipd,
-            @Param("statusId") Long statusId,
+            @Param("statusCodes") List<String> statusCodes,
             @Param("checklistStatus") String checklistStatus,
             @Param("otId") Long otId,
             @Param("departmentId") Long departmentId,

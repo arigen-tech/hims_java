@@ -28,6 +28,9 @@ class OtBookingStatusServiceTest {
         ReflectionTestUtils.setField(service, "receivedInOtCode", "RECEIVED_IN_OT");
         ReflectionTestUtils.setField(service, "inProgressCode", "IN_PROGRESS");
         ReflectionTestUtils.setField(service, "completedCode", "COMPLETED");
+        ReflectionTestUtils.setField(service, "underRecoveryCode", "UNDER_RECOVERY");
+        ReflectionTestUtils.setField(service, "readyForTransferCode", "READY_FOR_TRANSFER");
+        ReflectionTestUtils.setField(service, "patientTransferredCode", "PATIENT_TRANSFERRED");
     }
 
     private MasOtBookingStatus status(long id, String code) {
@@ -71,7 +74,7 @@ class OtBookingStatusServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"IN_PROGRESS", "COMPLETED"})
+    @ValueSource(strings = {"IN_PROGRESS", "COMPLETED", "UNDER_RECOVERY", "READY_FOR_TRANSFER", "PATIENT_TRANSFERRED"})
     void supportingEntriesDoNotTouchExistingProgressOrCompletion(String code) {
         OtBooking booking = booking(code);
         service.markInProgress(booking, "Surgeon");

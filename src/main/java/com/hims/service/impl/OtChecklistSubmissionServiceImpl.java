@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionService {
+    private enum Flow { CHECKLIST, SIGNOUT }
+
     private final OtBookingRepository otBookingRepository;
     private final OtChecklistRepository otChecklistRepository;
     private final OtChecklistItemRepository itemRepository;
@@ -35,16 +37,16 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
     @Override
     @Transactional
     public ApiResponse<OtChecklistSubmitResponse> submit(OtChecklistSubmitRequest request) {
-        return save(request, true);
+        return save(request, Flow.CHECKLIST);
     }
 
     @Override
     @Transactional
     public ApiResponse<OtChecklistSubmitResponse> submitSignout(OtChecklistSubmitRequest request) {
-        return save(request, false);
+        return save(request, Flow.SIGNOUT);
     }
 
-    private ApiResponse<OtChecklistSubmitResponse> save(OtChecklistSubmitRequest request, boolean updateBooking) {
+    private ApiResponse<OtChecklistSubmitResponse> save(OtChecklistSubmitRequest request, Flow flow) {
         String stage = request.getChecklistStage().trim().toUpperCase(Locale.ROOT);
         String checklistStatusCode = request.getChecklistStatus().trim().toUpperCase(Locale.ROOT);
         String checklistStatus = "Y".equals(checklistStatusCode) ? "COMPLETED" : "DRAFT";
@@ -68,11 +70,6 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Checklist item " + item.getChecklistId() + " is inactive or does not belong to stage " + stage);
             }
-            String verification = normalizeVerification(item.getVerificationStatus());
-            if ("NA".equals(verification) && !"Y".equalsIgnoreCase(master.getAllowNa())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "NA is not allowed for checklist item " + master.getChecklistCode());
-            }
         }
 
         String actor = currentActor();
@@ -88,9 +85,9 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
         List<OtChecklistItem> existingItems = header.getOtChecklistId() == null
                 ? Collections.emptyList()
                 : itemRepository.findByOtChecklist_OtChecklistIdOrderByOtChecklistItemId(header.getOtChecklistId());
-        if ("COMPLETED".equals(checklistStatus)) {
-            validateCompletedItems(masters, submittedItems, existingItems);
-        }
+        Map<Long, OtChecklistItem> existingByChecklistId = existingItems.stream()
+                .collect(Collectors.toMap(item -> item.getChecklist().getChecklistId(), Function.identity()));
+        validateItems(masters, submittedItems, existingByChecklistId, "COMPLETED".equals(checklistStatus), flow);
 
         header.setChecklistStatus(checklistStatus);
         if (request.getRemarks() != null) header.setRemarks(request.getRemarks());
@@ -101,8 +98,6 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
         header.setVerifiedDatetime("COMPLETED".equals(checklistStatus) ? now : null);
         header = otChecklistRepository.saveAndFlush(header);
 
-        Map<Long, OtChecklistItem> existingByChecklistId = existingItems.stream()
-                .collect(Collectors.toMap(item -> item.getChecklist().getChecklistId(), Function.identity()));
         List<OtChecklistItem> itemsToSave = new ArrayList<>();
         for (OtChecklistSubmitRequest.OtChecklistItemSubmitRequest submitted : submittedItems.values()) {
             MasOtChecklist master = mastersById.get(submitted.getChecklistId());
@@ -116,7 +111,7 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
             itemsToSave.add(item);
         }
         itemRepository.saveAll(itemsToSave);
-        if (updateBooking) updateBookingChecklistFlag(booking, checklistStatusCode, actor, now);
+        if (flow == Flow.CHECKLIST) updateBookingChecklistFlag(booking, checklistStatusCode, actor, now);
         List<OtChecklistItem> responseItems = itemRepository
                 .findByOtChecklist_OtChecklistIdOrderByOtChecklistItemId(header.getOtChecklistId());
         return ResponseUtils.createSuccessResponse(mapper.toResponse(header, responseItems), new TypeReference<>() {});
@@ -137,25 +132,34 @@ public class OtChecklistSubmissionServiceImpl implements OtChecklistSubmissionSe
         return ResponseUtils.createSuccessResponse(response, new TypeReference<>() {});
     }
 
-    private void validateCompletedItems(List<MasOtChecklist> masters,
-                                        Map<Long, OtChecklistSubmitRequest.OtChecklistItemSubmitRequest> submittedItems,
-                                        List<OtChecklistItem> existingItems) {
-        Map<Long, OtChecklistItem> existingByChecklistId = existingItems.stream()
-                .collect(Collectors.toMap(item -> item.getChecklist().getChecklistId(), Function.identity()));
+    private void validateItems(List<MasOtChecklist> masters,
+                               Map<Long, OtChecklistSubmitRequest.OtChecklistItemSubmitRequest> submittedItems,
+                               Map<Long, OtChecklistItem> existingByChecklistId, boolean completing, Flow flow) {
         for (MasOtChecklist master : masters) {
             OtChecklistSubmitRequest.OtChecklistItemSubmitRequest submitted = submittedItems.get(master.getChecklistId());
+            if (!completing && submitted == null) continue;
             OtChecklistItem saved = existingByChecklistId.get(master.getChecklistId());
             String value = submitted != null ? normalizeVerification(submitted.getVerificationStatus())
                     : saved == null ? null : normalizeVerification(saved.getVerificationStatus());
-            if (value == null) {
+            if (completing && value == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Every checklist item must be answered before completing: " + master.getChecklistCode());
+            }
+            if (flow == Flow.CHECKLIST) {
+                if ("NO".equals(value) || "NA".equals(value)) {
+                    String remarks = submitted != null ? submitted.getRemarks() : saved.getRemarks();
+                    if (remarks == null || remarks.isBlank()) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                "Remarks are required for " + value + " on checklist item " + master.getChecklistCode());
+                    }
+                }
+                continue;
             }
             if ("NA".equals(value) && !"Y".equalsIgnoreCase(master.getAllowNa())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "NA is not allowed for checklist item " + master.getChecklistCode());
             }
-            if ("Y".equalsIgnoreCase(master.getIsMandatory())
+            if (completing && "Y".equalsIgnoreCase(master.getIsMandatory())
                     && "NO".equals(value)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Mandatory checklist item cannot be marked NO: " + master.getChecklistCode());

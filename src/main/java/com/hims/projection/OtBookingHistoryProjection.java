@@ -11,6 +11,12 @@ public interface OtBookingHistoryProjection {
     Long getPatientId();
     String getUhidNo();
     String getPatientName();
+    LocalDate getDob();
+    Long getGenderId();
+    String getGender();
+    Long getWardId();
+    String getWardName();
+    String getBedName();
     Long getDepartmentId();
     String getDepartmentName();
     LocalDate getPreferredDate();

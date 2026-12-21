@@ -11,6 +11,8 @@ public interface OtSurgeryExecutionListMapper {
     @Mapping(target = "patientName", expression = "java(patientName(row))")
     @Mapping(target = "surgeonName", expression = "java(surgeonName(row))")
     @Mapping(target = "handoverGivenBy", source = "handoverGivenBy")
+    @Mapping(target = "statusCode", expression = "java(row.getStatusCode())")
+    @Mapping(target = "statusName", expression = "java(row.getStatusName())")
     OtSurgeryExecutionListResponse toResponse(OtSurgeryExecutionListProjection row);
 
     default String patientName(OtSurgeryExecutionListProjection row) {

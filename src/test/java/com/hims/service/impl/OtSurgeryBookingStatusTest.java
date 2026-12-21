@@ -17,10 +17,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mapstruct.factory.Mappers;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +54,9 @@ class OtSurgeryBookingStatusTest {
         ReflectionTestUtils.setField(statusService, "receivedInOtCode", "RECEIVED_IN_OT");
         ReflectionTestUtils.setField(statusService, "inProgressCode", "IN_PROGRESS");
         ReflectionTestUtils.setField(statusService, "completedCode", "COMPLETED");
+        ReflectionTestUtils.setField(statusService, "underRecoveryCode", "UNDER_RECOVERY");
+        ReflectionTestUtils.setField(statusService, "readyForTransferCode", "READY_FOR_TRANSFER");
+        ReflectionTestUtils.setField(statusService, "patientTransferredCode", "PATIENT_TRANSFERRED");
         ReflectionTestUtils.setField(service, "bookingStatusService", statusService);
         booking = OtBooking.builder().otBookingId(1L).bookingStatus(
                 MasOtBookingStatus.builder().bookingStatusId(6L).statusCode("RECEIVED_IN_OT").build()).build();
@@ -104,8 +109,30 @@ class OtSurgeryBookingStatusTest {
         verify(bookingRepository, never()).save(any());
     }
 
-    @Test void duplicateFinalSubmissionPreservesConflictResponse() {
-        OtSurgeryDetailRequest request = detailRequest("Y");
+    @Test void repeatedDraftSavesUpdateTheSameDetailAndReturnDraftStatus() {
+        ReflectionTestUtils.setField(service, "surgeryDetailMapper", Mappers.getMapper(OtSurgeryDetailMapper.class));
+        OtSurgeryDetailRequest request = detailRequest("D");
+        var stored = new AtomicReference<OtSurgeryDetail>();
+        when(surgeryDetailRepository.findByOtSurgeryExecution_OtBooking_OtBookingId(1L))
+                .thenAnswer(call -> Optional.ofNullable(stored.get()));
+        when(surgeryDetailRepository.saveAndFlush(any())).thenAnswer(call -> {
+            stored.set(call.getArgument(0));
+            return stored.get();
+        });
+        assertEquals("D", service.saveSurgeryDetail(request).getResponse().getStatus());
+        OtSurgeryDetail first = stored.get();
+        request.setOperativeNotes("Updated notes");
+        var response = service.saveSurgeryDetail(request).getResponse();
+        assertSame(first, stored.get());
+        assertEquals("Updated notes", response.getOperativeNotes());
+        assertEquals("D", response.getStatus());
+        assertEquals("DRAFT", response.getExecutionStatus());
+        verifyNoInteractions(statusRepository, logRepository);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"Y", "D"})
+    void submittedDetailsCannotBeOverwritten(String status) {
+        OtSurgeryDetailRequest request = detailRequest(status);
         booking.getBookingStatus().setStatusCode("COMPLETED");
         when(surgeryDetailRepository.findByOtSurgeryExecution_OtBooking_OtBookingId(1L))
                 .thenReturn(Optional.of(OtSurgeryDetail.builder().status("Y").build()));
@@ -154,7 +181,18 @@ class OtSurgeryBookingStatusTest {
         detail.setOtBookingRequest(header);
         OtSurgeryExecution execution = OtSurgeryExecution.builder().otBooking(booking)
                 .otBookingRequestDt(detail).otSurgeryExecutionId(2L).build();
-        when(executionRepository.findByOtBooking_OtBookingId(1L)).thenReturn(Optional.of(execution));
+        boolean firstDrugSave = "drug".equals(api) && "RECEIVED_IN_OT".equals(currentStatus);
+        var storedExecution = new AtomicReference<>(firstDrugSave ? null : execution);
+        when(executionRepository.findByOtBooking_OtBookingId(1L))
+                .thenAnswer(invocation -> Optional.ofNullable(storedExecution.get()));
+        if (firstDrugSave) {
+            when(bookingRepository.findById(1L)).thenReturn(Optional.of(booking));
+            when(bookingRequestDtRepository.findById(11L)).thenReturn(Optional.of(detail));
+            when(executionRepository.save(any())).thenAnswer(invocation -> {
+                storedExecution.set(invocation.getArgument(0));
+                return storedExecution.get();
+            });
+        }
         if ("RECEIVED_IN_OT".equals(currentStatus)) {
             when(statusRepository.findByStatusCodeIgnoreCase("IN_PROGRESS"))
                     .thenReturn(Optional.of(MasOtBookingStatus.builder().bookingStatusId(7L)
@@ -184,15 +222,20 @@ class OtSurgeryBookingStatusTest {
             when(batchStockRepository.findAvailableBatchesForUpdate(eq(3L), eq(1L), eq(1L), any()))
                     .thenReturn(List.of(stock));
             if ("drug".equals(api)) {
+                boolean completed = "COMPLETED".equals(currentStatus);
+                execution.setExecutionStatus(completed ? "COMPLETE" : "NOT_STARTED");
                 when(surgeryDrugRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
                 OtSurgeryDrugRequest request = new OtSurgeryDrugRequest();
                 request.setOtBookingId(1L);
+                request.setOtBookingRequestDtId(11L);
                 OtSurgeryDrugRequest.DrugItem entry = new OtSurgeryDrugRequest.DrugItem();
                 entry.setItemId(3L);
                 entry.setQuantity(BigDecimal.ONE);
                 request.setItems(List.of(entry, entry));
                 service.saveDrug(request);
+                assertEquals(completed ? "COMPLETE" : "IN_PROGRESS", storedExecution.get().getExecutionStatus());
                 service.saveDrug(request);
+                assertEquals(completed ? "COMPLETE" : "IN_PROGRESS", storedExecution.get().getExecutionStatus());
                 verify(surgeryDrugRepository, times(4)).save(any());
             } else {
                 when(surgeryConsumableRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));

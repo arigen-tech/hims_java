@@ -22,7 +22,9 @@ public class PostOperativeRecoveryResponse {
     private String clearedBy;
     private LocalDateTime clearanceDatetime;
     private String assessmentRemarks;
-    private String status;
+    private Long statusId;
+    private String statusCode;
+    private String statusName;
     private String surgeonInstructions;
     private String anaesthetistInstructions;
     private String createdBy;

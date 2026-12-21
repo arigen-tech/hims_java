@@ -34,8 +34,8 @@ public class PostOperativeRecoveryRequest {
     
     
     private String assessmentRemarks;
-    @NotBlank @Pattern(regexp = "[PUR]")
-    private String status;
+    @NotBlank
+    private String statusCode;
     
     private String surgeonInstructions;
     

@@ -1,22 +1,8 @@
 package com.hims.controller;
 
-import com.hims.request.OpdOpthDetailsRequest;
-import com.hims.request.OtRequest;
-import com.hims.request.OtTeamMemberRequest;
-import com.hims.request.OtBookingRescheduleRequest;
-import com.hims.request.OtBookingCancelRequest;
-import com.hims.request.OtPacAssessmentRequest;
-import com.hims.request.OtChecklistSubmitRequest;
-import com.hims.request.PatientConsentRequest;
-import com.hims.request.OtSurgeryAnaesthesiaRequest;
-import com.hims.request.OtSurgeryExecutionRequest;
-import com.hims.request.OtSurgeryDrugRequest;
-import com.hims.request.OtSurgeryConsumableRequest;
-import com.hims.request.OtSurgeryDetailRequest;
-import com.hims.request.OtSurgerySignoutRequest;
+import com.hims.request.*;
 import com.hims.response.*;
 import com.hims.service.*;
-import com.hims.request.SurgeryDrugConsumableTemplateRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -69,13 +55,13 @@ public class OTController {
     @PostMapping("/postRecovery/bedTransfer")
     @Operation(summary = "Transfer directly to a recovery bed and accept the transfer")
     public ResponseEntity<ApiResponse<OtRecoveryTransferResponse>> transferToRecovery(
-            @Valid @RequestBody com.hims.request.OtRecoveryTransferRequest request) {
+            @Valid @RequestBody OtRecoveryTransferRequest request) {
         return ResponseEntity.ok(otRecoveryTransferService.transfer(request));
     }
 
     @PostMapping("/postRecovery/patientTransfer")
     public ResponseEntity<ApiResponse<PostRecoveryPatientTransferResponse>> transferPatient(
-            @Valid @RequestBody com.hims.request.PostRecoveryPatientTransferRequest request) {
+            @Valid @RequestBody PostRecoveryPatientTransferRequest request) {
         return ResponseEntity.ok(otRecoveryTransferService.transferFromRecovery(request));
     }
 
@@ -89,7 +75,7 @@ public class OTController {
 
     @PostMapping("/postRecovery/vitals")
     @Operation(summary = "Record a post-recovery vital observation")
-    public ResponseEntity<ApiResponse<com.hims.response.PostRecoveryVitalResponse>> createPostRecoveryVital(
+    public ResponseEntity<ApiResponse<PostRecoveryVitalResponse>> createPostRecoveryVital(
             @Valid @RequestBody com.hims.request.PostRecoveryVitalRequest request) {
         return ResponseEntity.ok(postRecoveryVitalService.create(request));
     }
@@ -181,10 +167,11 @@ public class OTController {
             @RequestParam(required = false) @Positive Long statusId,
             @RequestParam(required = false) @Positive Long otId,
             @RequestParam(required = false) @Positive Long departmentId,
+            @RequestParam(name = "inPatientId", required = false) @Positive Long inPatientId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
         ApiResponse<Page<OtBookingHistoryResponse>> response =
-                otService.getOtBookingHistory(patient, patientId, scheduledDate, ipd, statusId, otId, departmentId, page, size);
+                otService.getOtBookingHistory(patient, patientId, scheduledDate, ipd, statusId, otId, departmentId, inPatientId, page, size);
         return ResponseEntity.ok(response);
     }
 
@@ -359,7 +346,7 @@ public class OTController {
     }
 
     @PostMapping("/surgeryDetail")
-    @Operation(summary = "Submit operative surgery details once for an OT booking")
+    @Operation(summary = "Save or update a surgery draft until final submission")
     public ResponseEntity<ApiResponse<OtSurgeryDetailResponse>> saveSurgeryDetail(
             @Valid @RequestBody OtSurgeryDetailRequest request) {
         return ResponseEntity.ok(otSurgeryExecutionService.saveSurgeryDetail(request));

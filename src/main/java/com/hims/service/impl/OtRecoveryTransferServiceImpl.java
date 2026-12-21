@@ -24,8 +24,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService {
     private final PostOperativeRecoveryRepository recoveryRepository;
-    @jakarta.persistence.PersistenceContext
-    private jakarta.persistence.EntityManager entityManager;
+    private final OtBookingStatusService bookingStatusService;
     private final OtBookingRepository bookingRepository;
     private final InpatientRepository inpatientRepository;
     private final MasBedRepository bedRepository;
@@ -49,12 +48,12 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
     public ApiResponse<OtRecoveryTransferResponse> transfer(OtRecoveryTransferRequest request) {
         OtBooking booking = bookingRepository.findLockedByOtBookingId(request.getOtBookingId())
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(), "OT booking not found"));
-        Inpatient inpatient = getInpatientForTransfer(booking);
         List<OtSurgeryExecution> executions = executionRepository.findByOtBooking_OtBookingIdAndStatus(
                 request.getOtBookingId(), AppConstants.STATUS_Y);
         if (executions.isEmpty()) {
             throw new SDDException(HttpStatus.NOT_FOUND.value(), "Active surgery execution not found");
         }
+        Inpatient inpatient = getInpatientForTransfer(booking);
         MasBed bed = bedRepository.findLockedByBedId(request.getBedId())
                 .orElseThrow(() -> new SDDException(HttpStatus.NOT_FOUND.value(), "Selected bed not found"));
         validateDestination(bed);
@@ -92,16 +91,16 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
     @Transactional(rollbackFor = Exception.class)
     public ApiResponse<com.hims.response.PostRecoveryPatientTransferResponse> transferFromRecovery(
             com.hims.request.PostRecoveryPatientTransferRequest request) {
+        Long bookingId = recoveryRepository.findBookingIdByExecutionId(request.getOtSurgeryExecutionId())
+                .orElseThrow(() -> new SDDException(404, "Post-operative recovery not found"));
+        OtBooking booking = bookingStatusService.lockBooking(bookingId);
         PostOperativeRecovery recovery = findRecovery(request.getOtSurgeryExecutionId());
-        OtBooking booking = bookingRepository.findLockedByOtBookingId(recovery.getOtBooking().getOtBookingId())
-                .orElseThrow(() -> new SDDException(404, "OT booking not found"));
-        // Read the latest transfer state after serializing confirmations for this booking.
-        entityManager.refresh(recovery);
-        if (recovery.getTransferStatus() != null) {
-            throw new SDDException(409, "Recovery patient transfer has already been completed");
-        }
-        if (!"R".equals(recovery.getStatus())) {
-            throw new SDDException(409, "Recovery is not ready for transfer");
+        MasOtBookingStatus targetStatus = bookingStatusService.validatePatientTransfer(booking);
+        if (!bookingId.equals(recovery.getOtBooking().getOtBookingId())
+                || !bookingStatusService.isReadyForTransfer(recovery.getBookingStatus())
+                || !java.util.Objects.equals(recovery.getBookingStatus().getBookingStatusId(),
+                        booking.getBookingStatus().getBookingStatusId())) {
+            throw new SDDException(409, "Recovery and booking status do not match");
         }
         if (recovery.getClearanceDatetime() == null || request.getTransferDatetime().isBefore(recovery.getClearanceDatetime())) {
             throw new SDDException(400, "Transfer time cannot precede clearance");
@@ -130,6 +129,10 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
         User doctor = booking.getOtBookingRequest().getPrimarySurgeonId();
         if (doctor == null) doctor = inpatient.getDoctor();
         if (doctor == null) throw new SDDException(400, "No doctor assigned");
+        String actor = userContextService.getCurrentUserFullNameFromToken();
+        if (actor == null || actor.isBlank() || actor.length() > 200) {
+            throw new SDDException(400, "Transferred by must contain 1 to 200 characters");
+        }
         recovery.setFromWardId(inpatient.getAdmittingWardId().getWardId());
         recovery.setFromBedId(source.getBedId());
         BedTransferRequest transfer = buildTransferRequest(inpatient, bed, doctor);
@@ -143,10 +146,11 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
         recovery.setTransferMode(request.getTransferMode());
         recovery.setReasonForTransfer(request.getReasonForTransfer());
         recovery.setTransferRemarks(request.getTransferRemarks());
-        recovery.setTransferStatus(AppConstants.IPD_BED_TRANSFER_STATUS_COMPLETE);
-        recovery.setTransferredBy(userContextService.getCurrentUserFullNameFromToken());
-        recovery.setLastChgBy(recovery.getTransferredBy());
+        recovery.setBookingStatus(targetStatus);
+        recovery.setTransferredBy(actor);
+        recovery.setLastChgBy(actor);
         recovery.setLastChgDate(java.time.LocalDateTime.now());
+        bookingStatusService.changeStatus(booking, targetStatus, actor, null);
         recoveryRepository.save(recovery);
         return ResponseUtils.createSuccessResponse(patientTransferResponse(recovery), new TypeReference<>() {});
     }
@@ -170,7 +174,9 @@ public class OtRecoveryTransferServiceImpl implements OtRecoveryTransferService 
         response.setTransferMode(recovery.getTransferMode());
         response.setReasonForTransfer(recovery.getReasonForTransfer());
         response.setTransferRemarks(recovery.getTransferRemarks());
-        response.setTransferStatus(recovery.getTransferStatus());
+        response.setStatusId(recovery.getBookingStatus().getBookingStatusId());
+        response.setStatusCode(recovery.getBookingStatus().getStatusCode());
+        response.setStatusName(recovery.getBookingStatus().getStatusName());
         response.setTransferredBy(recovery.getTransferredBy());
         response.setFromWardId(recovery.getFromWardId());
         response.setFromBedId(recovery.getFromBedId());
