@@ -1,43 +1,8 @@
 package com.hims.controller;
 
-import com.hims.request.OpdOpthDetailsRequest;
-import com.hims.request.OtRequest;
-import com.hims.request.OtTeamMemberRequest;
-import com.hims.request.OtBookingRescheduleRequest;
-import com.hims.request.OtBookingCancelRequest;
-import com.hims.request.OtPacAssessmentRequest;
-import com.hims.request.OtChecklistSubmitRequest;
-import com.hims.request.PatientConsentRequest;
-import com.hims.request.OtSurgeryAnaesthesiaRequest;
-import com.hims.request.OtSurgeryExecutionRequest;
-import com.hims.request.OtSurgeryDrugRequest;
-import com.hims.request.OtSurgeryConsumableRequest;
-import com.hims.request.OtSurgeryDetailRequest;
-import com.hims.request.SurgeryDrugConsumableTemplateRequest;
-import com.hims.response.ActiveAdmissionOtResponse;
-import com.hims.response.ActiveAdmissionResponse;
-import com.hims.response.ApiResponse;
-import com.hims.response.PendingForOtResponse;
-import com.hims.response.OtBookingHistoryResponse;
-import com.hims.response.OtBookingHistoryExecutionResponse;
-import com.hims.response.OtTeamMemberResponse;
-import com.hims.response.OtDashboardResponse;
-import com.hims.response.OtDepartmentResponse;
-import com.hims.response.PacPendingResponse;
-import com.hims.response.OtPacAssessmentResponse;
-import com.hims.response.OtChecklistSubmitResponse;
-import com.hims.response.PatientConsentResponse;
-import com.hims.response.OtSurgeryAnaesthesiaResponse;
-import com.hims.response.OtSurgeryExecutionResponse;
-import com.hims.response.OtSurgeryDrugResponse;
-import com.hims.response.OtSurgeryConsumableResponse;
-import com.hims.response.OtSurgeryDetailResponse;
-import com.hims.response.SurgeryDrugConsumableTemplateResponse;
-import com.hims.service.OtService;
-import com.hims.service.OtPacAssessmentService;
-import com.hims.service.OtChecklistSubmissionService;
-import com.hims.service.PatientConsentService;
-import com.hims.service.OtSurgeryExecutionService;
+import com.hims.request.*;
+import com.hims.response.*;
+import com.hims.service.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -69,11 +34,89 @@ import java.nio.charset.StandardCharsets;
 @AllArgsConstructor
 public class OTController {
 
+    private final PostOperativeRecoveryService postOperativeRecoveryService;
+
+    @PostMapping("/postOperativeRecovery")
+    @Operation(summary = "Create or update recovery admission, instructions and clearance by surgery execution")
+    public ResponseEntity<ApiResponse<PostOperativeRecoveryResponse>> createPostOperativeRecovery(
+            @Valid @RequestBody com.hims.request.PostOperativeRecoveryRequest request) {
+        return ResponseEntity.ok(postOperativeRecoveryService.create(request));
+    }
+
+    @GetMapping("/postOperativeRecovery")
+    @Operation(summary = "Get post-operative recovery by surgery execution")
+    public ResponseEntity<ApiResponse<PostOperativeRecoveryResponse>> getPostOperativeRecovery(
+            @RequestParam @Positive Long otSurgeryExecutionId) {
+        return ResponseEntity.ok(postOperativeRecoveryService.getByExecutionId(otSurgeryExecutionId));
+    }
+
+    private final com.hims.service.OtRecoveryTransferService otRecoveryTransferService;
+
+    @PostMapping("/postRecovery/bedTransfer")
+    @Operation(summary = "Transfer directly to a recovery bed and accept the transfer")
+    public ResponseEntity<ApiResponse<OtRecoveryTransferResponse>> transferToRecovery(
+            @Valid @RequestBody OtRecoveryTransferRequest request) {
+        return ResponseEntity.ok(otRecoveryTransferService.transfer(request));
+    }
+
+    @PostMapping("/postRecovery/patientTransfer")
+    public ResponseEntity<ApiResponse<PostRecoveryPatientTransferResponse>> transferPatient(
+            @Valid @RequestBody PostRecoveryPatientTransferRequest request) {
+        return ResponseEntity.ok(otRecoveryTransferService.transferFromRecovery(request));
+    }
+
+    @GetMapping("/postRecovery/patientTransfer")
+    public ResponseEntity<ApiResponse<PostRecoveryPatientTransferResponse>> getPatientTransfer(
+            @RequestParam @Positive Long otSurgeryExecutionId) {
+        return ResponseEntity.ok(otRecoveryTransferService.getPatientTransfer(otSurgeryExecutionId));
+    }
+
+    private final PostRecoveryVitalService postRecoveryVitalService;
+
+    @PostMapping("/postRecovery/vitals")
+    @Operation(summary = "Record a post-recovery vital observation")
+    public ResponseEntity<ApiResponse<PostRecoveryVitalResponse>> createPostRecoveryVital(
+            @Valid @RequestBody com.hims.request.PostRecoveryVitalRequest request) {
+        return ResponseEntity.ok(postRecoveryVitalService.create(request));
+    }
+
+    @GetMapping("/postRecovery/vitals/{otSurgeryExecutionId}")
+    @Operation(summary = "Get post-recovery vital observations, newest first")
+    public ResponseEntity<ApiResponse<List<com.hims.response.PostRecoveryVitalResponse>>> getPostRecoveryVitals(
+            @PathVariable @Positive Long otSurgeryExecutionId) {
+        return ResponseEntity.ok(postRecoveryVitalService.getByExecutionId(otSurgeryExecutionId));
+    }
+    @GetMapping("/postOperative")
+    @Operation(summary = "Get active surgery executions with patient name and mobile filters")
+    public ResponseEntity<ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>>> getActiveSurgeryExecutions(
+            @RequestParam(required = false) String patientName,
+            @RequestParam(required = false) String mobileNo,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(otSurgeryExecutionService.getActiveExecutions(patientName, mobileNo, page, size));
+    }
+
+
     private final OtService otService;
     private final OtPacAssessmentService otPacAssessmentService;
     private final OtChecklistSubmissionService otChecklistSubmissionService;
     private final PatientConsentService patientConsentService;
     private final OtSurgeryExecutionService otSurgeryExecutionService;
+    private final OtSurgerySignoutService otSurgerySignoutService;
+
+    @PostMapping("/surgeryDetail/signout")
+    @Operation(summary = "Save surgical sign-out as draft or submit and finalize surgery")
+    public ResponseEntity<ApiResponse<OtSurgerySignoutResponse>> saveSurgerySignout(
+            @Valid @RequestBody OtSurgerySignoutRequest request) {
+        return ResponseEntity.ok(otSurgerySignoutService.save(request));
+    }
+
+    @GetMapping("/surgeryDetail/signout/{otBookingId}")
+    @Operation(summary = "Get surgical sign-out and finalization details by OT booking")
+    public ResponseEntity<ApiResponse<OtSurgerySignoutResponse>> getSurgerySignout(
+            @PathVariable @Positive Long otBookingId) {
+        return ResponseEntity.ok(otSurgerySignoutService.getByBookingId(otBookingId));
+    }
 
 
     @GetMapping("/activeAdmissionList")
@@ -124,10 +167,11 @@ public class OTController {
             @RequestParam(required = false) @Positive Long statusId,
             @RequestParam(required = false) @Positive Long otId,
             @RequestParam(required = false) @Positive Long departmentId,
+            @RequestParam(name = "inPatientId", required = false) @Positive Long inPatientId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
         ApiResponse<Page<OtBookingHistoryResponse>> response =
-                otService.getOtBookingHistory(patient, patientId, scheduledDate, ipd, statusId, otId, departmentId, page, size);
+                otService.getOtBookingHistory(patient, patientId, scheduledDate, ipd, statusId, otId, departmentId, inPatientId, page, size);
         return ResponseEntity.ok(response);
     }
 
@@ -302,7 +346,7 @@ public class OTController {
     }
 
     @PostMapping("/surgeryDetail")
-    @Operation(summary = "Submit operative surgery details once for an OT booking")
+    @Operation(summary = "Save or update a surgery draft until final submission")
     public ResponseEntity<ApiResponse<OtSurgeryDetailResponse>> saveSurgeryDetail(
             @Valid @RequestBody OtSurgeryDetailRequest request) {
         return ResponseEntity.ok(otSurgeryExecutionService.saveSurgeryDetail(request));

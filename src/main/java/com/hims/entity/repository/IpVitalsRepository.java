@@ -12,6 +12,9 @@ import java.util.List;
 @Repository
 public interface IpVitalsRepository extends JpaRepository<IpVitals,Long> {
 
+    List<IpVitals> findByOtSurgeryExecution_OtSurgeryExecutionIdOrderByObservationDatetimeDescIpVitalsIdDesc(
+            Long otSurgeryExecutionId);
+
     @Query(value = """
             SELECT
                 iv.ip_vitals_id AS vitalId,

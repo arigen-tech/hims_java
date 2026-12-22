@@ -12,6 +12,15 @@ import java.util.List;
 
 public interface OtBookingRequestDtRepository extends JpaRepository<OtBookingRequestDt, Long> {
 
+    @Query(value = """
+        SELECT dt.*
+        FROM ot_booking_request_dt dt
+        WHERE dt.ot_booking_request_id = :otBookingRequestId
+        ORDER BY dt.sequence_no, dt.ot_booking_request_dt_id
+        """,  nativeQuery = true)
+    List<OtBookingRequestDt> findByOtBookingRequest_OtBookingRequestId(
+            @Param("otBookingRequestId") Long otBookingRequestId);
+
     List<OtBookingRequestDt> findByOtBookingRequest(
             OtBookingRequestHd otBookingRequest
     );
@@ -25,7 +34,8 @@ public interface OtBookingRequestDtRepository extends JpaRepository<OtBookingReq
             COALESCE(d.surgery_type_id, s.surgery_type_id) AS "surgeryTypeId",
             st.surgery_type_name AS "surgeryTypeName",
             s.surgery_level AS "surgeryLevel",
-            s.is_anesthesia_required AS anesthesiaRequired
+            s.is_anesthesia_required AS anesthesiaRequired,
+            pricing.amount AS "surgeryPrice"
 
         FROM ot_booking_request_dt d
 
@@ -34,6 +44,16 @@ public interface OtBookingRequestDtRepository extends JpaRepository<OtBookingReq
         LEFT JOIN mas_surgery_type st
             ON st.surgery_type_id = COALESCE(d.surgery_type_id, s.surgery_type_id)
 
+        LEFT JOIN LATERAL (
+            SELECT sp.amount
+            FROM public.mas_surgery_pricing sp
+            WHERE sp.surgery_id = d.surgery_id
+              AND UPPER(sp.status) = 'Y'
+              AND (sp.effective_from IS NULL OR sp.effective_from <= CURRENT_DATE)
+              AND (sp.effective_to IS NULL OR sp.effective_to >= CURRENT_DATE)
+            ORDER BY sp.effective_from DESC NULLS LAST, sp.surgery_pricing_id DESC
+            LIMIT 1
+        ) pricing ON TRUE
         WHERE d.ot_booking_request_id IN (:requestIds)
          ORDER BY d.sequence_no
         """,
@@ -51,13 +71,24 @@ public interface OtBookingRequestDtRepository extends JpaRepository<OtBookingReq
                COALESCE(d.surgery_type_id, s.surgery_type_id) AS "surgeryTypeId",
                st.surgery_type_name AS "surgeryTypeName",
                s.surgery_level AS "surgeryLevel",
-               s.is_anesthesia_required AS anesthesiaRequired
+               s.is_anesthesia_required AS anesthesiaRequired,
+               pricing.amount AS "surgeryPrice"
         FROM public.ot_booking_request_hd h
         JOIN public.ot_booking_request_dt d
           ON d.ot_booking_request_id = h.ot_booking_request_id
         LEFT JOIN public.mas_surgery s ON s.surgery_id = d.surgery_id
         LEFT JOIN public.mas_surgery_type st
           ON st.surgery_type_id = COALESCE(d.surgery_type_id, s.surgery_type_id)
+        LEFT JOIN LATERAL (
+            SELECT sp.amount
+            FROM public.mas_surgery_pricing sp
+            WHERE sp.surgery_id = d.surgery_id
+              AND UPPER(sp.status) = 'Y'
+              AND (sp.effective_from IS NULL OR sp.effective_from <= CURRENT_DATE)
+              AND (sp.effective_to IS NULL OR sp.effective_to >= CURRENT_DATE)
+            ORDER BY sp.effective_from DESC NULLS LAST, sp.surgery_pricing_id DESC
+            LIMIT 1
+        ) pricing ON TRUE
         LEFT JOIN LATERAL (
             SELECT ob.ot_booking_id, ob.booking_status_id
             FROM public.ot_booking ob

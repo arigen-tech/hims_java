@@ -230,12 +230,21 @@ if(masWard.isEmpty()){
 
     @Override
     public ApiResponse<List<MasWardResponse>> getWardByCategoryAndStatus(Long wardCategoryId, String status) {
+        return getWardByCategoryAndStatus(wardCategoryId, status, null);
+    }
+
+    @Override
+    public ApiResponse<List<MasWardResponse>> getWardByCategoryAndStatus(
+            Long wardCategoryId, String status, String categoryName) {
         try {
             log.info("getWardByCategoryAndStatus() method Started with wardCategoryId: {}, status: {}", wardCategoryId, status);
 
-            if(wardCategoryId == null || wardCategoryId <= 0) {
+            String normalizedCategoryName = categoryName == null || categoryName.isBlank()
+                    ? null : categoryName.trim();
+            if ((wardCategoryId != null && wardCategoryId <= 0)
+                    || (wardCategoryId == null && normalizedCategoryName == null)) {
                 return ResponseUtils.createFailureResponse(null, new TypeReference<>() {},
-                    "Ward Category ID must not be null or zero", HttpStatus.BAD_REQUEST.value());
+                    "Provide a positive ward category ID or a category name", HttpStatus.BAD_REQUEST.value());
             }
 
             if(status == null || status.trim().isEmpty()) {
@@ -243,7 +252,8 @@ if(masWard.isEmpty()){
                     "Status must not be null or empty", HttpStatus.BAD_REQUEST.value());
             }
 
-            List<MasWard> masWards = masWardRepository.findByWardCategory_IdAndStatus(wardCategoryId, status);
+            List<MasWard> masWards = masWardRepository.findByCategoryAndStatus(
+                    wardCategoryId, normalizedCategoryName, status.trim());
 
             if(masWards.isEmpty()) {
                 return ResponseUtils.createNotFoundResponse("No wards found for this category and status", HttpStatus.NOT_FOUND.value());

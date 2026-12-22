@@ -17,6 +17,10 @@ import java.util.Optional;
 @Repository
 public interface IpdBillingHeaderRepository extends JpaRepository<IpdBillingHeader,Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT h FROM IpdBillingHeader h WHERE h.inpatientId.inpatientId = :inpatientId")
+    Optional<IpdBillingHeader> findForOtBillingUpdate(@Param("inpatientId") Long inpatientId);
+
     Optional<IpdBillingHeader> findByInpatientId_InpatientId(Long inpatientId);
 
     @Query("""

@@ -7,5 +7,6 @@ import java.util.List;
 
 public interface OtChecklistSubmissionService {
     ApiResponse<OtChecklistSubmitResponse> submit(OtChecklistSubmitRequest request);
+    ApiResponse<OtChecklistSubmitResponse> submitSignout(OtChecklistSubmitRequest request);
     ApiResponse<List<OtChecklistSubmitResponse>> getByBookingId(Long otBookingId);
 }
