@@ -137,11 +137,14 @@ public class OpConsultationBundleBuilder {
         String department = departmentName(v.getId());
 
         // Speciality record of the visit. A visit has only one speciality, so OBG is looked up
-        // only when there is no ENT record. With neither, it is a General Medicine visit.
+        // only when there is no ENT record, and ophthalmology only when there is neither.
+        // With none of them, it is a General Medicine visit.
         Map<String, String> ent = speciality(ENT_SQL, v.getId());
         Map<String, String> obg = ent == null ? speciality(OBG_SQL, v.getId()) : null;
+        Map<String, String> opth =                                                      // CHANGED 11
+                (ent == null && obg == null) ? speciality(OPTH_SQL, v.getId()) : null;  // CHANGED 11
 
-        Bundle bundle = build(o, v, pat, hospital, doctor, meds, labOrderNo, department, ent, obg);
+        Bundle bundle = build(o, v, pat, hospital, doctor, meds, labOrderNo, department, ent, obg, opth);   // CHANGED 11
 
         return FHIR.newJsonParser()
                 .setPrettyPrint(false)
@@ -163,7 +166,8 @@ public class OpConsultationBundleBuilder {
             String labOrderNo,
             String department,
             Map<String, String> ent,
-            Map<String, String> obg
+            Map<String, String> obg,
+            Map<String, String> opth                                // CHANGED 11
     ) {
 
         Bundle bundle = new Bundle();
@@ -669,11 +673,13 @@ public class OpConsultationBundleBuilder {
         }
 
 
-        // Speciality examination (ENT or Obstetrics & Gynaecology) of this visit
+        // Speciality examination (ENT, Obstetrics & Gynaecology or Ophthalmology) of this visit
         if (ent != null) {
             addEntSections(bundle, comp, ent, patientRef, docRef, when);
         } else if (obg != null) {
             addObgSections(bundle, comp, obg, patientRef, docRef, when);
+        } else if (opth != null) {                                                         // CHANGED 11
+            addOphthalmologySections(bundle, comp, opth, patientRef, docRef, when);        // CHANGED 11
         }
 
 
@@ -1521,7 +1527,7 @@ public class OpConsultationBundleBuilder {
 
 
     // =========================================================
-    // DEPARTMENT AND SPECIALITY (ENT / OBG)
+    // DEPARTMENT AND SPECIALITY (ENT / OBG / OPHTHALMOLOGY)
     // =========================================================
 
     /** ENT examination of a visit (opd_ent_details). */
@@ -1607,6 +1613,48 @@ public class OpConsultationBundleBuilder {
             LEFT JOIN visit v ON v.visit_id = obg.visit_id
                 AND obg.patient_id = p.patient_id
             WHERE obg.visit_id = :visitId
+            """;
+
+    /**
+     * Ophthalmology examination of a visit (opd_opth_details).                              // CHANGED 11
+     * Same columns as the OPD slip's ophthalmology subreport; the Jasper parameter           // CHANGED 11
+     * $P{visit_id} is :visitId here.                                                         // CHANGED 11
+     */
+    private static final String OPTH_SQL = """
+            SELECT
+                opd_id,
+                patient_id,
+                visit_id,
+                opd_date,
+                re_distance_unaided,
+                re_distance_pinhole,
+                re_distance_best_corrected,
+                re_near_unaided,
+                re_near_pinhole,
+                re_near_best_corrected,
+                le_distance_unaided,
+                le_distance_pinhole,
+                le_distance_best_corrected,
+                le_near_unaided,
+                le_near_pinhole,
+                le_near_best_corrected,
+                re_sph_dist,
+                re_cyl_dist,
+                re_axis_dist,
+                le_sph_dist,
+                le_cyl_dist,
+                le_axis_dist,
+                re_sph_near,
+                re_cyl_near,
+                re_axis_near,
+                le_sph_near,
+                le_cyl_near,
+                le_axis_near,
+                ipd_value,
+                spectacle_use,
+                lens_type
+            FROM public.opd_opth_details
+            WHERE visit_id = :visitId
             """;
 
     /** Department name of the visit, the same one the OPD slip prints (opd_patient_details.department_id). */
@@ -1858,6 +1906,67 @@ public class OpConsultationBundleBuilder {
             // LOINC "Physical findings note"
             section(comp, LOINC, "29545-1", "Physical findings note",
                     "Obstetrics and Gynaecology examination", null, refs);
+        }
+    }
+
+
+    // ---------------- Ophthalmology ----------------                                    // CHANGED 11
+
+    /**                                                                                  // CHANGED 11
+     * Ophthalmology examination: visual acuity and spectacle prescription, as printed on the OPD slip.   // CHANGED 11
+     * Right and left eye share one line ("R: 6/9; L: 6/12").                             // CHANGED 11
+     */                                                                                  // CHANGED 11
+    private void addOphthalmologySections(                                               // CHANGED 11
+                                                                                         Bundle bundle,
+                                                                                         Composition comp,
+                                                                                         Map<String, String> m,
+                                                                                         Reference patientRef,
+                                                                                         Reference docRef,
+                                                                                         Date when
+    ) {
+
+        List<Reference> refs = new ArrayList<>();
+
+        // Vision / Visual Acuity
+        List<String[]> acuity = new ArrayList<>();
+        finding(acuity, "Distance - Uncorrected",
+                rightLeft(m.get("re_distance_unaided"), m.get("le_distance_unaided")));
+        finding(acuity, "Distance - Pinhole",
+                rightLeft(m.get("re_distance_pinhole"), m.get("le_distance_pinhole")));
+        finding(acuity, "Distance - Best corrected",
+                rightLeft(m.get("re_distance_best_corrected"), m.get("le_distance_best_corrected")));
+        finding(acuity, "Near - Uncorrected",
+                rightLeft(m.get("re_near_unaided"), m.get("le_near_unaided")));
+        finding(acuity, "Near - Pinhole",
+                rightLeft(m.get("re_near_pinhole"), m.get("le_near_pinhole")));
+        finding(acuity, "Near - Best corrected",
+                rightLeft(m.get("re_near_best_corrected"), m.get("le_near_best_corrected")));
+        findings(bundle, refs, "Vision / Visual Acuity", acuity, patientRef, docRef, when);
+
+        // Spectacle prescription - Distance
+        List<String[]> distance = new ArrayList<>();
+        finding(distance, "SPH", rightLeft(m.get("re_sph_dist"), m.get("le_sph_dist")));
+        finding(distance, "CYL", rightLeft(m.get("re_cyl_dist"), m.get("le_cyl_dist")));
+        finding(distance, "AXIS", rightLeft(m.get("re_axis_dist"), m.get("le_axis_dist")));
+        findings(bundle, refs, "Spectacle prescription - Distance", distance, patientRef, docRef, when);
+
+        // Spectacle prescription - Near
+        List<String[]> near = new ArrayList<>();
+        finding(near, "SPH", rightLeft(m.get("re_sph_near"), m.get("le_sph_near")));
+        finding(near, "CYL", rightLeft(m.get("re_cyl_near"), m.get("le_cyl_near")));
+        finding(near, "AXIS", rightLeft(m.get("re_axis_near"), m.get("le_axis_near")));
+        findings(bundle, refs, "Spectacle prescription - Near", near, patientRef, docRef, when);
+
+        // Spectacle details
+        List<String[]> details = new ArrayList<>();
+        finding(details, "IPD/PD", m.get("ipd_value"));
+        finding(details, "Use", m.get("spectacle_use"));
+        finding(details, "Type of lenses", m.get("lens_type"));
+        findings(bundle, refs, "Spectacle details", details, patientRef, docRef, when);
+
+        if (!refs.isEmpty()) {
+            // LOINC "Physical findings note"
+            section(comp, LOINC, "29545-1", "Physical findings note", "Ophthalmology examination", null, refs);
         }
     }
 
