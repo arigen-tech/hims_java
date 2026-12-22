@@ -7,15 +7,18 @@ public class OtSurgeryExecutionListResponse {
     private java.time.LocalDateTime surgeryEndDatetime;
     private Long otBookingId;
     private String bookingNo;
+    private Long surgeryId;
     private String surgeryName;
     private Long primarySurgeonId;
     private String isAnesthesiaRequired;
+    private Long anaesthesiaTypeId;
     private String anaesthesiaTypeName;
     private Long otId;
     private String otName;
     private Long inpatientId;
     private String admissionNo;
     private java.time.LocalDate patientDob;
+    private String gender;
     private String mobileNo;
     private Long wardId;
     private String wardName;

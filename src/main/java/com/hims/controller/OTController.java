@@ -82,13 +82,13 @@ public class OTController {
 
     @GetMapping("/postRecovery/vitals/{otSurgeryExecutionId}")
     @Operation(summary = "Get post-recovery vital observations, newest first")
-    public ResponseEntity<ApiResponse<List<com.hims.response.PostRecoveryVitalResponse>>> getPostRecoveryVitals(
+    public ResponseEntity<ApiResponse<List<PostRecoveryVitalResponse>>> getPostRecoveryVitals(
             @PathVariable @Positive Long otSurgeryExecutionId) {
         return ResponseEntity.ok(postRecoveryVitalService.getByExecutionId(otSurgeryExecutionId));
     }
     @GetMapping("/postOperative")
     @Operation(summary = "Get active surgery executions with patient name and mobile filters")
-    public ResponseEntity<ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>>> getActiveSurgeryExecutions(
+    public ResponseEntity<ApiResponse<Page<OtSurgeryExecutionListResponse>>> getActiveSurgeryExecutions(
             @RequestParam(required = false) String patientName,
             @RequestParam(required = false) String mobileNo,
             @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -96,6 +96,19 @@ public class OTController {
         return ResponseEntity.ok(otSurgeryExecutionService.getActiveExecutions(patientName, mobileNo, page, size));
     }
 
+    @GetMapping("/surgeryHistory")
+    @Operation(summary = "Get transferred surgery executions by patient name, inpatient ID, surgery date and surgery")
+    public ResponseEntity<ApiResponse<Page<OtSurgeryExecutionListResponse>>> getSurgeryHistory(
+            @RequestParam(required = false) String patientName,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) @Positive Long surgeryId,
+            @RequestParam(required = false) @Positive Long inpatientId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(otSurgeryExecutionService.getSurgeryHistory(
+                patientName, fromDate, toDate, surgeryId, inpatientId, page, size));
+    }
 
     private final OtService otService;
     private final OtPacAssessmentService otPacAssessmentService;

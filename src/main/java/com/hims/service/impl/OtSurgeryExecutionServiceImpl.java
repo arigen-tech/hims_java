@@ -15,6 +15,7 @@ import com.hims.request.SurgeryDrugConsumableTemplateRequest;
 import com.hims.response.ApiResponse;
 import com.hims.response.OtSurgeryAnaesthesiaResponse;
 import com.hims.response.OtSurgeryExecutionResponse;
+import com.hims.response.OtSurgeryExecutionListResponse;
 import com.hims.response.OtSurgeryDrugResponse;
 import com.hims.response.OtSurgeryConsumableResponse;
 import com.hims.response.OtSurgeryDetailResponse;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,11 +51,28 @@ public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService 
 
     @Override
     @Transactional(readOnly = true)
-    public ApiResponse<Page<com.hims.response.OtSurgeryExecutionListResponse>> getActiveExecutions(
+    public ApiResponse<Page<OtSurgeryExecutionListResponse>> getActiveExecutions(
             String patientName, String mobileNo, int page, int size) {
-        return success(executionRepository.findActiveExecutions(
+        return getExecutionList(false, patientName, mobileNo, null, null, null, null, page, size);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<Page<OtSurgeryExecutionListResponse>> getSurgeryHistory(
+            String patientName, LocalDate fromDate, LocalDate toDate, Long surgeryId, Long inpatientId, int page, int size) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new SDDException(HttpStatus.BAD_REQUEST.value(), "fromDate must be on or before toDate");
+        }
+        return getExecutionList(true, patientName, null, fromDate, toDate, surgeryId, inpatientId, page, size);
+    }
+
+    private ApiResponse<Page<OtSurgeryExecutionListResponse>> getExecutionList(
+            boolean transferred, String patientName, String mobileNo,
+            LocalDate fromDate, LocalDate toDate, Long surgeryId, Long inpatientId, int page, int size) {
+        return success(executionRepository.findExecutionList(transferred,
                 patientName == null ? "" : patientName.trim(),
-                mobileNo == null ? "" : mobileNo.trim(), PageRequest.of(page, size))
+                mobileNo == null ? "" : mobileNo.trim(),
+                fromDate, toDate, surgeryId, inpatientId, PageRequest.of(page, size))
                 .map(executionListMapper::toResponse));
     }
 

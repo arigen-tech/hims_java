@@ -6,15 +6,18 @@ public interface OtSurgeryExecutionListProjection {
     java.time.LocalDateTime getSurgeryEndDatetime();
     Long getOtBookingId();
     String getBookingNo();
+    Long getSurgeryId();
     String getSurgeryName();
     Long getPrimarySurgeonId();
     String getIsAnesthesiaRequired();
+    Long getAnaesthesiaTypeId();
     String getAnaesthesiaTypeName();
     Long getOtId();
     String getOtName();
     Long getInpatientId();
     String getAdmissionNo();
     java.time.LocalDate getPatientDob();
+    String getGender();
     String getMobileNo();
     Long getWardId();
     String getWardName();
