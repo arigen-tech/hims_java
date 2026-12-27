@@ -188,7 +188,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return pathMatcher.match("/api/v3/hip/**", path)
+        return path.equals(request.getContextPath() + "/actuator/health/readiness")
+                || pathMatcher.match("/api/v3/hip/**", path)
                 || pathMatcher.match("/api/v3/hiu/**", path)
                 || pathMatcher.match("/api/v3/link/**", path)      // <-- new: link callback
                 || pathMatcher.match("/api/hiecm/**", path)
