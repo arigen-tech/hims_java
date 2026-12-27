@@ -435,16 +435,23 @@ public class OtServiceImpl implements OtService {
     }
 
     @Override
+    @Transactional(Transactional.TxType.SUPPORTS)
+    public ApiResponse<List<OtBookingStatusLogResponse>> getBookingStatusLog(Long otBookingId) {
+        return ResponseUtils.createSuccessResponse(
+                otBookingStatusLogRepository.findStatusHistoryByOtBookingId(otBookingId), new TypeReference<>() {});
+    }
+
+    @Override
     @Transactional
     public ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceiptList(
-            String search, Long departmentId, int page, int size) {
+            String search, Long departmentId, Long inpatientId, int page, int size) {
         Long sentToOtStatusId = otBookingRepository.findActiveBookingStatusId(otBookingStatusSentToOt).orElse(null);
         Pageable pageable = PageRequest.of(page, size);
         Page<OtBookingHistoryProjection> projectionPage = sentToOtStatusId == null
                 ? Page.empty(pageable)
                 : otBookingRepository.findBookingHistory(
                         search == null || search.isBlank() ? null : search.trim(), null, null, null,
-                        sentToOtStatusId, null, null, departmentId, null, pageable);
+                        sentToOtStatusId, null, null, departmentId, inpatientId, pageable);
         List<Long> requestIds = projectionPage.getContent().stream()
                 .map(OtBookingHistoryProjection::getHeaderid)
                 .filter(Objects::nonNull)
@@ -495,6 +502,25 @@ public class OtServiceImpl implements OtService {
             return response;
         });
         return ResponseUtils.createSuccessResponse(responsePage, new TypeReference<>() {});
+    }
+
+    @Override
+    @Transactional(Transactional.TxType.SUPPORTS)
+    public ApiResponse<Page<InpatientOtBookingResponse>> getPatientOtBookings(Long inpatientId, int page, int size) {
+        Page<InpatientOtBookingResponse> bookings = dtRepository
+                .findInpatientBookingSurgeries(inpatientId, PageRequest.of(page, size))
+                .map(booking -> new InpatientOtBookingResponse(
+                        booking.getOtBookingId(),
+                        booking.getOtBookingNo(),
+                        booking.getSurgeryId(),
+                        booking.getSurgeryName(),
+                        booking.getSurgeryDate(),
+                        new InpatientOtBookingResponse.IdName(booking.getOtId(), booking.getOtName()),
+                        new InpatientOtBookingResponse.IdName(booking.getBookingStatusId(),booking.getStatusName()),
+                        booking.getPriority(),
+                        new InpatientOtBookingResponse.IdName(booking.getSurgeonId(), booking.getSurgeonName()),
+                        booking.getInpatientId()));
+        return ResponseUtils.createSuccessResponse(bookings, new TypeReference<>() {});
     }
 
     @Override

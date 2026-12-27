@@ -8,9 +8,15 @@ public interface OtSurgeryExecutionListProjection {
     String getBookingNo();
     Long getSurgeryId();
     String getSurgeryName();
+    String getSurgeryLevel();
     Long getPrimarySurgeonId();
     String getIsAnesthesiaRequired();
     Long getAnaesthesiaTypeId();
+    String getPriority();
+    Character getComplication();
+    String getComplicationRemarks();
+    Character getisPacRequired();
+    Character getisPacDone();
     String getAnaesthesiaTypeName();
     Long getOtId();
     String getOtName();

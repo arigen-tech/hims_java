@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -44,21 +43,21 @@ class OtBookingHistoryFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void receiptListsKeepDepartmentFilterWithoutAddingAdmissionFilter(boolean received) {
+    @CsvSource(value = {"false,23,null", "false,null,901", "false,23,901", "true,23,null"}, nullValues = "null")
+    void receiptListsBindDepartmentAndOptionalInpatientFilters(boolean received, Long departmentId, Long inpatientId) {
         preparePage();
         ReflectionTestUtils.setField(service, "otBookingStatusSentToOt", "SENT_TO_OT");
         ReflectionTestUtils.setField(service, "otBookingStatusReceivedInOt", "RECEIVED_IN_OT");
         when(repository.findActiveBookingStatusId(received ? "RECEIVED_IN_OT" : "SENT_TO_OT"))
                 .thenReturn(Optional.of(received ? 6L : 5L));
         if (received) {
-            service.getPatientReceivedInOtList(null, 23L, "Y", 0, 5);
+            service.getPatientReceivedInOtList(null, departmentId, "Y", 0, 5);
         } else {
-            service.getPatientReceiptList(null, 23L, 0, 5);
+            service.getPatientReceiptList(null, departmentId, inpatientId, 0, 5);
         }
         Map<String, Object> bindings = sqlBindings();
-        assertEquals(23L, bindings.get("departmentId"));
-        assertNull(bindings.get("inPatientId"));
+        assertEquals(departmentId, bindings.get("departmentId"));
+        assertEquals(inpatientId, bindings.get("inPatientId"));
         assertEquals(received ? 6L : 5L, bindings.get("statusId"));
     }
 

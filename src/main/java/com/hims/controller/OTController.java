@@ -188,15 +188,23 @@ public class OTController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/bookingStatusLog/{otBookingId}")
+    @Operation(summary = "Get OT booking status history by booking ID")
+    public ResponseEntity<ApiResponse<List<OtBookingStatusLogResponse>>> getBookingStatusLog(
+            @PathVariable("otBookingId") @Positive Long otBookingId) {
+        return ResponseEntity.ok(otService.getBookingStatusLog(otBookingId));
+    }
+
     @GetMapping("/patientReceiptList")
     @Operation(summary = "Get paginated OT patient receipt list (sent to OT)")
     public ResponseEntity<ApiResponse<Page<OtBookingHistoryResponse>>> getPatientReceiptList(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) @Positive Long departmentId,
+            @RequestParam(name = "inpatientId", required = false) @Positive Long inpatientId,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
         ApiResponse<Page<OtBookingHistoryResponse>> response =
-                otService.getPatientReceiptList(search, departmentId, page, size);
+                otService.getPatientReceiptList(search, departmentId, inpatientId, page, size);
         return ResponseEntity.ok(response);
     }
 
@@ -209,6 +217,15 @@ public class OTController {
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
         return ResponseEntity.ok(otService.getPatientReceivedInOtList(search, departmentId, checklistStatus, page, size));
+    }
+
+    @GetMapping("/patientOtBookings")
+    @Operation(summary = "Get paginated OT booking surgeries for an inpatient")
+    public ResponseEntity<ApiResponse<Page<InpatientOtBookingResponse>>> getPatientOtBookings(
+            @RequestParam("inpatientId") @Positive Long inpatientId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "5") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(otService.getPatientOtBookings(inpatientId, page, size));
     }
 
     @GetMapping("/patientSurgeryWorklist")

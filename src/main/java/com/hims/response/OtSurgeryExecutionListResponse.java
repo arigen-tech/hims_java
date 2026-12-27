@@ -9,10 +9,16 @@ public class OtSurgeryExecutionListResponse {
     private String bookingNo;
     private Long surgeryId;
     private String surgeryName;
+    private String surgeryLevel;
     private Long primarySurgeonId;
     private String isAnesthesiaRequired;
     private Long anaesthesiaTypeId;
     private String anaesthesiaTypeName;
+    private Character complication;
+    private String complicationRemarks;
+    private Character isPacRequired;
+    private Character isPacDone;
+    private String priority;
     private Long otId;
     private String otName;
     private Long inpatientId;

@@ -6,6 +6,7 @@ import com.hims.entity.repository.*;
 import com.hims.exception.SDDException;
 import com.hims.mapper.OtSurgeryDrugMapper;
 import com.hims.mapper.OtSurgeryDetailMapper;
+import com.hims.mapper.OtSurgeryExecutionListMapper;
 import com.hims.request.OtSurgeryAnaesthesiaRequest;
 import com.hims.request.OtSurgeryExecutionRequest;
 import com.hims.request.OtSurgeryDrugRequest;
@@ -47,7 +48,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OtSurgeryExecutionServiceImpl implements OtSurgeryExecutionService {
-    private final com.hims.mapper.OtSurgeryExecutionListMapper executionListMapper;
+    private final OtSurgeryExecutionListMapper executionListMapper;
 
     @Override
     @Transactional(readOnly = true)
