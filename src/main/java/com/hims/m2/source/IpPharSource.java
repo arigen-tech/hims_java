@@ -25,7 +25,7 @@ public class IpPharSource extends AbstractSource {
 
 
     /** Ready if discharged and at least one prescription exists and one prescription has an issue record. */
-    private static final String READY_SQL = """
+    public static final String READY_SQL = """
         INNER JOIN mas_admission_status mas
             ON mas.admission_status_id = ip.admission_status
 
@@ -42,7 +42,7 @@ public class IpPharSource extends AbstractSource {
         """;
 
 
-    private static final List<String> DISCHARGE_CODES = List.of(
+    public static final List<String> DISCHARGE_CODES = List.of(
             AppConstants.IP_DISCHARGE_HOME_STATUS_CODE,
             AppConstants.IP_DISCHARGE_OTHER_STATUS_CODE);
 
