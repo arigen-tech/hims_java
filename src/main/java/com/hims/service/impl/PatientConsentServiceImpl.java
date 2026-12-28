@@ -47,7 +47,7 @@ public class PatientConsentServiceImpl implements PatientConsentService {
     private final PatientConsentMapper mapper;
     private final UserContextService userContextService;
 
-    @Value("$(upload.patientConsent.path)")
+    @Value("${upload.patientConsent.path}")
     private String CONSENT_DIRECTORY;
 
     public PatientConsentServiceImpl(PatientConsentRepository consentRepository,

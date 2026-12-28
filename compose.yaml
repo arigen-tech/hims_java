@@ -1,0 +1,52 @@
+services:
+  backend:
+    image: ${HIMS_IMAGE:-hims-backend:local}
+    container_name: ${HIMS_CONTAINER_NAME:-hims-backend}
+    build:
+      context: .
+      args:
+        MAVEN_SKIP_TESTS: "${MAVEN_SKIP_TESTS:-false}"
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-uat},docker"
+      SERVER_PORT: "${SERVER_PORT:-8080}"
+      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:?Set the external PostgreSQL JDBC URL}"
+      SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:?Set the PostgreSQL username}"
+      SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:?Set the PostgreSQL password}"
+      JWT_SECRET: "${JWT_SECRET:?Set the JWT signing secret}"
+      ABDM_TOKEN_KEY: "${ABDM_TOKEN_KEY:?Set the ABDM token encryption key}"
+      RAZORPAY_KEY_ID: "${RAZORPAY_KEY_ID:?Set the Razorpay key ID}"
+      RAZORPAY_KEY_SECRET: "${RAZORPAY_KEY_SECRET:?Set the Razorpay key secret}"
+      JAVA_TOOL_OPTIONS: "${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50 -XX:+UseSerialGC -Djava.awt.headless=true}"
+    ports:
+      - "127.0.0.1:${HIMS_HOST_PORT:-8080}:${SERVER_PORT:-8080}"
+    deploy:
+      resources:
+        limits:
+          cpus: 2.0
+          memory: "${HIMS_MEMORY:-1536m}"
+    restart: unless-stopped
+    stop_grace_period: 90s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - type: bind
+        source: "${HIMS_DATA_DIR:-../data}"
+        target: /var/lib/hims
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--noproxy", "*", "--max-time", "8", "--output", "/dev/null", "http://127.0.0.1:${SERVER_PORT:-8080}/actuator/health/readiness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+

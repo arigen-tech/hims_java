@@ -15,7 +15,6 @@ import reactor.core.publisher.Mono;
 
 @RestController
 @RequestMapping("/api/v1/abdm/abha")
-@CrossOrigin(origins = "*")
 @Tag(name = "ABDM Session & Certificate", description = "APIs to generate ABDM session tokens and fetch public certificates required for secure communication")
 public class SessionAndCertContoller {
 
