@@ -1,0 +1,24 @@
+# The build only needs its descriptor, Unix wrapper, and source tree.
+**
+!Dockerfile
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/maven-wrapper.properties
+!src/
+!src/**
+**/.env
+**/.env.*
+**/*.local.properties
+**/application-local.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.log
+**/*.tmp
+**/*.bak
+**/*.dump
+**/uploads/
