@@ -55,12 +55,16 @@ class OtSurgerySignoutServiceImplTest {
 
     @Test void draftSetsDraftStatusWithoutFinalizing() {
         var execution = prepare("D");
-        service.save(request("D"));
+        var response = service.save(request("D")).getResponse();
         assertEquals("Sign-out notes", execution.getSignoutRemarks());
         verifyNoInteractions(billingService);
         assertNull(execution.getFinalizedDatetime());
+        assertNull(execution.getFinalizedBy());
         assertNull(execution.getSignoutVerifiedBy());
-        assertEquals("D", execution.getStatus());
+        assertNull(execution.getSignoutVerifiedDatetime());
+        assertEquals("D", response.getChecklistStatus());
+        assertEquals("Y", execution.getStatus());
+        assertEquals("Y", response.getStatus());
         assertEquals("COMPLETE", execution.getExecutionStatus());
         verify(checklistService).submitSignout(argThat(r -> "D".equals(r.getChecklistStatus())
                 && "POST_OP".equals(r.getChecklistStage())));
@@ -68,13 +72,16 @@ class OtSurgerySignoutServiceImplTest {
 
     @Test void submitSetsTokenActorAndSameTimestampForBothAuditFields() {
         var execution = prepare("S");
-        service.save(request("S"));
+        var response = service.save(request("S")).getResponse();
         assertEquals("Test User", execution.getSignoutVerifiedBy());
         verify(billingService).addCharges(execution.getOtBooking(), "Test User", null);
         assertEquals("Test User", execution.getFinalizedBy());
         assertNotNull(execution.getFinalizedDatetime());
         assertEquals(execution.getFinalizedDatetime(), execution.getSignoutVerifiedDatetime());
-        assertEquals("S", execution.getStatus());
+        assertEquals("S", response.getChecklistStatus());
+        assertEquals("Y", execution.getStatus());
+        assertEquals("Y", response.getStatus());
+        assertEquals("COMPLETE", execution.getExecutionStatus());
         verify(checklistService).submitSignout(argThat(r -> "Y".equals(r.getChecklistStatus())));
     }
 

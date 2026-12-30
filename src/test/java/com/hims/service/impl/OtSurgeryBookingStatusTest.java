@@ -223,7 +223,9 @@ class OtSurgeryBookingStatusTest {
                     .thenReturn(List.of(stock));
             if ("drug".equals(api)) {
                 boolean completed = "COMPLETED".equals(currentStatus);
-                execution.setExecutionStatus(completed ? "COMPLETE" : "NOT_STARTED");
+                if (completed) {
+                    execution.setExecutionStatus("COMPLETE");
+                }
                 when(surgeryDrugRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
                 OtSurgeryDrugRequest request = new OtSurgeryDrugRequest();
                 request.setOtBookingId(1L);
@@ -237,6 +239,7 @@ class OtSurgeryBookingStatusTest {
                 service.saveDrug(request);
                 assertEquals(completed ? "COMPLETE" : "IN_PROGRESS", storedExecution.get().getExecutionStatus());
                 verify(surgeryDrugRepository, times(4)).save(any());
+                verify(executionRepository, times(firstDrugSave ? 1 : 0)).save(any());
             } else {
                 when(surgeryConsumableRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
                 OtSurgeryConsumableRequest request = new OtSurgeryConsumableRequest();
