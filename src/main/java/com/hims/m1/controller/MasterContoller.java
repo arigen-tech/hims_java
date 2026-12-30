@@ -14,7 +14,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/abdm/master")
-@CrossOrigin(origins = "*")
 @Tag(name = "ABDM Master Data", description = "APIs to fetch master/reference data required for ABHA verification workflows")
 public class MasterContoller {
 
