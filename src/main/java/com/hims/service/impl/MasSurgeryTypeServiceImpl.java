@@ -3,9 +3,11 @@ package com.hims.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.hims.constants.AppConstants;
 import com.hims.entity.MasSurgery;
+import com.hims.entity.MasSurgeryPricing;
 import com.hims.entity.MasSurgeryType;
 import com.hims.entity.User;
 import com.hims.entity.repository.MasSurgeryRepository;
+import com.hims.entity.repository.MasSurgeryPricingRepository;
 import com.hims.entity.repository.MasSurgeryTypeRepository;
 import com.hims.request.MasSurgeryTypeRequest;
 import com.hims.response.ApiResponse;
@@ -23,6 +25,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 @Service
@@ -32,6 +38,7 @@ public class MasSurgeryTypeServiceImpl implements MasSurgeryTypeService {
 
     private final MasSurgeryTypeRepository repository;
     private final MasSurgeryRepository masSurgeryRepository;
+    private final MasSurgeryPricingRepository masSurgeryPricingRepository;
     @Autowired
     private UserContextService userContextService;
 
@@ -159,11 +166,23 @@ public class MasSurgeryTypeServiceImpl implements MasSurgeryTypeService {
         List<MasSurgery> masSurgeries = masSurgeryRepository.findBySurgeryType_SurgeryTypeIdAndStatusIgnoreCase(
                         surgeryTypeId, AppConstants.STATUS_Y);
 
+        Map<Long, BigDecimal> surgeryAmounts = new HashMap<>();
+        if (!masSurgeries.isEmpty()) {
+            List<Long> surgeryIds = masSurgeries.stream().map(MasSurgery::getSurgeryId).toList();
+            List<MasSurgeryPricing> prices = masSurgeryPricingRepository
+                    .findLatestApplicablePricesBySurgeryIds(surgeryIds, LocalDate.now());
+            for (MasSurgeryPricing price : prices) {
+                surgeryAmounts.put(price.getSurgery().getSurgeryId(), price.getAmount());
+            }
+        }
+
         List<MasSurgeryResponse> response = masSurgeries.stream()
                 .map(surgery -> {
                     MasSurgeryResponse dto = new MasSurgeryResponse();
 
-                    dto.setSurgeryId(surgery.getSurgeryId());dto.setSurgeryCode(surgery.getSurgeryCode());
+                    dto.setSurgeryId(surgery.getSurgeryId());
+                    dto.setSurgeryCode(surgery.getSurgeryCode());
+                    dto.setAmount(surgeryAmounts.get(surgery.getSurgeryId()));
                     dto.setSurgeryName(surgery.getSurgeryName());
                     if (surgery.getSurgeryType() != null) {
                         dto.setSurgeryTypeId(surgery.getSurgeryType().getSurgeryTypeId());

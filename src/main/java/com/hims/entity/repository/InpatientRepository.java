@@ -16,6 +16,9 @@ import java.util.Optional;
 @Repository
 public interface InpatientRepository extends JpaRepository<Inpatient,Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    java.util.Optional<Inpatient> findLockedByInpatientId(Long inpatientId);
+
     @Query(
             value = """
         SELECT admission_no

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "mas_ot_type", schema = "public")
@@ -24,6 +25,9 @@ public class MasOtType {
 
     @Column(name = "ot_type_name", nullable = false, length = 100)
     private String otTypeName;
+
+    @Column(name = "price", nullable = true)
+    private BigDecimal price;
 
     @Column(name = "description", length = 500)
     private String description;

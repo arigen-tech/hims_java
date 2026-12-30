@@ -19,6 +19,8 @@ public interface OtBookingHistoryMapper {
     @Mapping(target = "otBookingRequestId", source = "headerid")
     @Mapping(target = "isChecklistDone", source = "checklistDone")
     @Mapping(target = "surgeries", ignore = true)
+    @Mapping(target = "roomId", source = "roomId")
+    @Mapping(target = "bedId", source = "bedId")
     OtBookingHistoryExecutionResponse toExecutionResponse(OtBookingHistoryProjection projection);
 
     @Mapping(target = "otBookingRequestDtId", source = "otBookingDtId")
@@ -26,5 +28,6 @@ public interface OtBookingHistoryMapper {
     @Mapping(target = "surgeryTypeId", source = "surgeryTypeId")
     @Mapping(target = "surgeryTypeName", source = "surgeryTypeName")
     @Mapping(target = "surgeryLevel", source = "surgeryLevel")
+    @Mapping(target = "surgeryPrice", source = "surgeryPrice")
     OtBookingHistoryResponse.SurgeryDetail toSurgeryResponse(PendingForOtSurgeryProjection projection);
 }

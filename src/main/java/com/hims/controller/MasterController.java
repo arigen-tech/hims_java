@@ -1936,13 +1936,16 @@ public class MasterController {
         return new ResponseEntity<>(response, status);
     }
 
-    @GetMapping("/masWard/getByCategory/{wardCategoryId}/status/{status}")
+    @GetMapping({"/masWard/getByCategory/{wardCategoryId}/status/{status}",
+            "/masWard/getByCategory/status/{status}"})
     public ResponseEntity<ApiResponse<List<MasWardResponse>>> getWardsByCategoryAndStatus(
-            @PathVariable Long wardCategoryId,
-            @PathVariable String status) {
+            @PathVariable(required = false) Long wardCategoryId,
+            @PathVariable String status,
+            @RequestParam(required = false) String categoryName) {
         log.info("GET /masWard/getByCategory/{}/status/{} called", wardCategoryId, status);
-        ApiResponse<List<MasWardResponse>> response = masWardService.getWardByCategoryAndStatus(wardCategoryId, status);
-        HttpStatus httpStatus = (response.getStatus() == 200) ? HttpStatus.OK : HttpStatus.NOT_FOUND;
+        ApiResponse<List<MasWardResponse>> response = masWardService.getWardByCategoryAndStatus(
+                wardCategoryId, status, categoryName);
+        HttpStatus httpStatus = HttpStatus.valueOf(response.getStatus());
         return new ResponseEntity<>(response, httpStatus);
     }
 

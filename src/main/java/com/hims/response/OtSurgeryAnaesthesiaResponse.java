@@ -50,6 +50,8 @@ public class OtSurgeryAnaesthesiaResponse {
         private Long otSurgeryAnaesthesiaId;
         private Long otSurgeryExecutionId;
         private Long anaesthesiaTypeId;
+        private String anaesthesiaTypeName;
+        private BigDecimal anaesthesiaTypePrice;
         private Long anaesthetistId;
         private Long assistantAnaesthetistId;
         private LocalDateTime anaesthesiaStartDatetime;

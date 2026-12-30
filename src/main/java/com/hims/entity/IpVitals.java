@@ -61,6 +61,16 @@ public class IpVitals {
     @Column(name = "notes", length = 500)
     private String notes;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ot_surgery_execution_id")
+    private OtSurgeryExecution otSurgeryExecution;
+
+    @Column(name = "consciousness", columnDefinition = "TEXT")
+    private String consciousness;
+
+    @Column(name = "oxygen_support", columnDefinition = "TEXT")
+    private String oxygenSupport;
+
     @Column(name = "last_update_date")
     private LocalDateTime lastUpdateDate;
 
@@ -69,6 +79,5 @@ public class IpVitals {
 
     @Column(name = "last_updated_by", length = 200)
     private String lastUpdatedBy;
-
 
 }

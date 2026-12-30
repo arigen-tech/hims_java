@@ -24,5 +24,7 @@ public interface MasWardService {
 
     ApiResponse<List<MasWardResponse>> getWardByCategoryAndStatus(Long wardCategoryId, String status);
 
+    ApiResponse<List<MasWardResponse>> getWardByCategoryAndStatus(Long wardCategoryId, String status, String categoryName);
+
     ApiResponse<List<DepartmentByDepartmentTypeCode>> getDepartmentListByDepartmentTypeCode();
 }

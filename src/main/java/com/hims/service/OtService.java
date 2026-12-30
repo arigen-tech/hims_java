@@ -4,9 +4,11 @@ import com.hims.request.OtBookingRequestHdDto;
 import com.hims.request.OtRequest;
 import com.hims.response.ActiveAdmissionOtResponse;
 import com.hims.response.ApiResponse;
+import com.hims.response.InpatientOtBookingResponse;
 import com.hims.response.PendingForOtResponse;
 import com.hims.response.OtBookingHistoryResponse;
 import com.hims.response.OtBookingHistoryExecutionResponse;
+import com.hims.response.OtBookingStatusLogResponse;
 import com.hims.request.OtTeamMemberRequest;
 import com.hims.request.OtBookingRescheduleRequest;
 import com.hims.request.OtBookingCancelRequest;
@@ -28,9 +30,11 @@ public interface OtService {
 
     ApiResponse<Page<PendingForOtResponse>> pendingForReviewOt(int page, int size, String patientName, String mobileNo, String patientType);
 
-    ApiResponse<Page<OtBookingHistoryResponse>> getOtBookingHistory(String patient, Long patientId, java.time.LocalDate scheduledDate, Boolean ipd, Long statusId, Long otId, Long departmentId, int page, int size);
-    ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceiptList(String search, Long departmentId, int page, int size);
+    ApiResponse<Page<OtBookingHistoryResponse>> getOtBookingHistory(String patient, Long patientId, java.time.LocalDate scheduledDate, Boolean ipd, Long statusId, Long otId, Long departmentId, Long inPatientId, int page, int size);
+    ApiResponse<List<OtBookingStatusLogResponse>> getBookingStatusLog(Long otBookingId);
+    ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceiptList(String search, Long departmentId, Long inpatientId, int page, int size);
     ApiResponse<Page<OtBookingHistoryResponse>> getPatientReceivedInOtList(String search, Long departmentId, String checklistStatus, int page, int size);
+    ApiResponse<Page<InpatientOtBookingResponse>> getPatientOtBookings(Long inpatientId, int page, int size);
     ApiResponse<Page<OtBookingHistoryExecutionResponse>> getPatientReceivedInOtListWithExecutionStatus(String search, Long departmentId, String checklistStatus, int page, int size);
     ApiResponse<List<OtBookingHistoryResponse.SurgeryDetail>> getSurgeriesByInpatientId(Long inpatientId);
 

@@ -1,0 +1,45 @@
+package com.hims.projection;
+
+public interface OtSurgeryExecutionListProjection {
+    Long getOtSurgeryExecutionId();
+    java.time.LocalDateTime getSurgeryStartDatetime();
+    java.time.LocalDateTime getSurgeryEndDatetime();
+    Long getOtBookingId();
+    String getBookingNo();
+    Long getSurgeryId();
+    String getSurgeryName();
+    String getSurgeryLevel();
+    Long getPrimarySurgeonId();
+    String getIsAnesthesiaRequired();
+    Long getAnaesthesiaTypeId();
+    String getPriority();
+    Character getComplication();
+    String getComplicationRemarks();
+    Character getisPacRequired();
+    Character getisPacDone();
+    String getAnaesthesiaTypeName();
+    Long getOtId();
+    String getOtName();
+    Long getInpatientId();
+    String getAdmissionNo();
+    java.time.LocalDate getPatientDob();
+    String getGender();
+    String getMobileNo();
+    Long getWardId();
+    String getWardName();
+    Long getRoomId();
+    String getRoomName();
+    Long getBedId();
+    String getBedNumber();
+    String getHandoverGivenBy();
+    String getStatus();
+    Long getStatusId();
+    String getStatusCode();
+    String getStatusName();
+    String getPatientFirstName();
+    String getPatientMiddleName();
+    String getPatientLastName();
+    String getSurgeonFirstName();
+    String getSurgeonMiddleName();
+    String getSurgeonLastName();
+}

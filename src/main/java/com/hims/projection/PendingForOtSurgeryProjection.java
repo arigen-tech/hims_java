@@ -1,4 +1,5 @@
 package com.hims.projection;
+import java.math.BigDecimal;
 public interface PendingForOtSurgeryProjection {
 
     Long getOtBookingId();
@@ -10,6 +11,8 @@ public interface PendingForOtSurgeryProjection {
     Long getSurgeryId();
 
     String getSurgeryName();
+
+    BigDecimal getSurgeryPrice();
 
     Long getSurgeryTypeId();
 

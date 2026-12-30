@@ -29,6 +29,18 @@ public interface MasWardRepository extends JpaRepository<MasWard,Long> {
     List<MasWard> findByWardCategory_IdAndStatus(Long wardCategoryId, String status);
 
     @Query("""
+        SELECT w FROM MasWard w
+        WHERE (:wardCategoryId IS NULL OR w.wardCategory.id = :wardCategoryId)
+          AND (:categoryName IS NULL OR LOWER(w.wardCategory.categoryName) = LOWER(:categoryName))
+          AND LOWER(w.status) = LOWER(:status)
+        ORDER BY w.wardName ASC
+        """)
+    List<MasWard> findByCategoryAndStatus(
+            @Param("wardCategoryId") Long wardCategoryId,
+            @Param("categoryName") String categoryName,
+            @Param("status") String status);
+
+    @Query("""
         SELECT new com.hims.response.IpdWardResponse(
             w.wardId,
             w.wardName
